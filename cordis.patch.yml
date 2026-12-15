@@ -1,0 +1,7 @@
+# dsh-ux-boost bundle layer.
+- insert:
+    - id: dsh-ux-boost
+      name: '@local/dsh-ux-boost'
+      config:
+        enabled: true
+        maxBytes: 65536

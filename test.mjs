@@ -1,0 +1,419 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
+import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import vm from 'node:vm'
+
+// index.js imports the host-only typert protocol; stub it so plain Node can load the file.
+const TYPERT_STUB = [
+  'export class RemoteError extends Error { constructor(code, message, details) { super(message); this.code = code; this.details = details } }',
+  'export class TypertRemoteService { constructor(ctx, key) { this.ctx = ctx; this.key = key } }',
+  'export function Remote() { return (_method, context) => { if (context && context.addInitializer) context.addInitializer(function () {}) } }',
+].join('\n')
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === '@deepseek-ai/dsh-typert-protocol') {
+      return { url: 'data:text/javascript,' + encodeURIComponent(TYPERT_STUB), shortCircuit: true }
+    }
+    return nextResolve(specifier, context)
+  },
+})
+
+const mod = await import('./index.js')
+const {
+  readConstraints, digestOf, buildFullReminder, buildShortReminder, fullReminderVisible,
+  readPinsFile, writePinsFile, registerReminder, SessionDeleteService,
+} = mod
+const dir = mkdtempSync(join(tmpdir(), 'dsh-ux-boost-'))
+
+test('readConstraints reads trimmed file and tolerates missing file', () => {
+  const file = join(dir, 'AGENTS.md')
+  writeFileSync(file, '  # 规则\n- 先计划\n  ', 'utf8')
+  assert.equal(readConstraints(file, 1024), '# 规则\n- 先计划')
+  assert.equal(readConstraints(join(dir, 'missing.md'), 1024), '')
+  assert.equal(readConstraints(file, 4).length <= 4, true)
+})
+
+test('digest changes with content', () => {
+  assert.notEqual(digestOf('abc'), digestOf('abd'))
+  assert.equal(digestOf('abc'), digestOf('abc'))
+})
+
+test('full reminder carries constraints and digest; short reminder only points', () => {
+  const full = buildFullReminder('C:/x/AGENTS.md', '约束正文', 'd1')
+  const short = buildShortReminder('C:/x/AGENTS.md', 'd1')
+  assert.match(full.content[0].text, /约束正文/)
+  assert.equal(full.source.full, true)
+  assert.equal(full.source.digest, 'd1')
+  assert.equal(typeof full.id, 'string')
+  assert.equal(short.source.full, false)
+  assert.doesNotMatch(short.content[0].text, /约束正文/)
+  assert.match(short.content[0].text, /d1/)
+})
+
+test('fullReminderVisible finds latest full reminder only', () => {
+  const events = [
+    { type: 'user/message', data: { source: { kind: 'dsh-ux-boost/constraints', full: true, digest: 'd1' } } },
+    { type: 'user/message', data: { source: { kind: 'user' } } },
+  ]
+  const agent = { session: { surface: { nodes: [1, 2] }, eventAt: n => events[n - 1] } }
+  assert.equal(fullReminderVisible(agent, 'd1'), true)
+  assert.equal(fullReminderVisible(agent, 'd2'), false)
+})
+
+test('runtime dedupe skips reminder when DSH or another plugin already carries AGENTS.md', async () => {
+  const host = await import('./index.js')
+  const path = join(dir, 'AGENTS-dedupe.md')
+  writeFileSync(path, '# 去重测试\n- 已有其他来源注入\n', 'utf8')
+  let listener
+  const ctx = { on: (name, fn) => { if (name === 'agent/pre-step') listener = fn; return () => {} } }
+  host.registerReminder(ctx, { enabled: true, constraintsPath: path })
+  const agent = { session: { header: { origin: undefined }, surface: { nodes: [] }, eventAt: () => undefined } }
+  const userMsg = { id: 'u1', role: 'user', content: [{ type: 'text', text: '你好' }], source: { kind: 'user' } }
+  const next = async () => ({ kind: 'enter', messages: [userMsg] })
+  // DSH built-in agent-instructions message in this step's messages
+  const builtin = {
+    id: 'ctx1', role: 'user', source: { kind: 'agent-instructions', form: 'instructions', changes: [] },
+    content: [{ type: 'text', text: 'Instructions from: ' + path + '\n\n# 去重测试' }],
+  }
+  const withBuiltin = await listener({ agent, signal: { aborted: false } }, async () => ({ kind: 'enter', messages: [userMsg, builtin] }))
+  assert.equal(withBuiltin.messages.length, 2)
+  // previous step's agent-instructions event in the visible surface
+  const surfaceAgent = { session: { header: { origin: undefined }, surface: { nodes: [1] }, eventAt: () => ({ type: 'user/message', data: builtin }) } }
+  const withSurface = await listener({ agent: surfaceAgent, signal: { aborted: false } }, next)
+  assert.equal(withSurface.messages.length, 1)
+  // a plugin-injected message containing the same file also counts
+  const otherPlugin = { id: 'p1', role: 'user', source: { kind: 'some-plugin' }, content: [{ type: 'text', text: 'Instructions from: ' + path + '\n# 去重测试' }] }
+  const withOther = await listener({ agent, signal: { aborted: false } }, async () => ({ kind: 'enter', messages: [userMsg, otherPlugin] }))
+  assert.equal(withOther.messages.length, 2)
+  // no other source: our reminder is still appended
+  const alone = await listener({ agent, signal: { aborted: false } }, next)
+  assert.equal(alone.messages.length, 2)
+  assert.equal(alone.messages[1].source.kind, 'dsh-ux-boost/constraints')
+})
+
+test('pins file round-trips and strips the fixed plugins entry', () => {
+  const file = join(dir, 'pins.json')
+  writePinsFile(file, { initialized: true, pinnedPanelIds: ['plugins', 'schedules'] })
+  const state = readPinsFile(file)
+  assert.equal(state.initialized, true)
+  assert.deepEqual(state.pinnedPanelIds, ['schedules'])
+  assert.equal(readPinsFile(join(dir, 'none.json')).initialized, false)
+})
+
+test('reminder listener appends full, then short, skips subagents and tool steps', async () => {
+  let listener
+  const ctx = { on: (name, fn) => { if (name === 'agent/pre-step') listener = fn; return () => {} } }
+  registerReminder(ctx, { enabled: true, constraintsPath: join(dir, 'AGENTS.md') })
+  writeFileSync(join(dir, 'AGENTS.md'), '# 规则A', 'utf8')
+  const events = []
+  const agent = { session: { header: { origin: undefined }, surface: { nodes: [] }, eventAt: n => events[n - 1] } }
+  const userMsg = { id: 'u1', role: 'user', content: [{ type: 'text', text: '你好' }], source: { kind: 'user' } }
+  const next = async () => ({ kind: 'enter', messages: [userMsg] })
+  const first = await listener({ agent, signal: { aborted: false } }, next)
+  assert.equal(first.messages.length, 2)
+  const reminder = first.messages[1]
+  assert.equal(reminder.source.kind, 'dsh-ux-boost/constraints')
+  assert.equal(reminder.source.full, true)
+  assert.match(reminder.content[0].text, /规则A/)
+  events.push({ type: 'user/message', data: { source: reminder.source } })
+  agent.session.surface.nodes = [1]
+  const second = await listener({ agent, signal: { aborted: false } }, next)
+  assert.equal(second.messages[1].source.full, false)
+  writeFileSync(join(dir, 'AGENTS.md'), '# 规则B', 'utf8')
+  const third = await listener({ agent, signal: { aborted: false } }, next)
+  assert.equal(third.messages[1].source.full, true)
+  assert.match(third.messages[1].content[0].text, /规则B/)
+  const subAgent = { session: { ...agent.session, header: { origin: 'subagent' } } }
+  const sub = await listener({ agent: subAgent, signal: { aborted: false } }, next)
+  assert.equal(sub.messages.length, 1)
+  const toolOnly = await listener({ agent, signal: { aborted: false } }, async () => ({ kind: 'enter', messages: [{ id: 't', role: 'user', content: [], source: { kind: 'tool' } }] }))
+  assert.equal(toolOnly.messages.length, 1)
+})
+
+test('session delete service describes a session and rejects bad ids', async () => {
+  assert.deepEqual(SessionDeleteService.inject, ['sessionPersistence', 'sessions', 'storageDomain'])
+  const ctx = {
+    sessionPersistence: {
+      stat: async (id) => id === 'session-1' ? { header: { cwd: 'C:/w' }, sizeBytes: 46080 } : undefined,
+    },
+    sessions: { get: () => undefined },
+    waterfall: async () => [{ kind: 'turn', items: [{ id: 't1', label: '轮次' }] }],
+  }
+  const service = new SessionDeleteService(ctx)
+  const described = await service.describe({ sessionId: 'session-1' })
+  assert.equal(described.sessionId, 'session-1')
+  assert.equal(described.live, false)
+  assert.equal(described.cwd, 'C:/w')
+  assert.equal(described.sizeBytes, 46080)
+  assert.deepEqual(described.activity, [{ kind: 'turn', items: [{ id: 't1', label: '轮次' }] }])
+  await assert.rejects(() => service.describe({ sessionId: '../bad' }), /transport-safe/)
+})
+
+test('host entry is a single file exporting the service and declaration', () => {
+  const here = dirname(fileURLToPath(import.meta.url))
+  const entry = readFileSync(join(here, 'index.js'), 'utf8')
+  assert.match(entry, /class SessionDeleteService extends TypertRemoteService/)
+  assert.match(entry, /declareRemote\(SessionDeleteService, 'deleteSession'\)/)
+  assert.equal(mod.name, 'dsh-ux-boost')
+  assert.equal(typeof mod.apply, 'function')
+})
+
+// ─── client half ───
+
+const here = dirname(fileURLToPath(import.meta.url))
+const clientSource = readFileSync(join(here, 'client.js'), 'utf8')
+
+function createStore(initial) {
+  let value = initial
+  const listeners = new Set()
+  return {
+    getSnapshot: () => value,
+    subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn) },
+    set: next => { value = next; for (const fn of [...listeners]) fn() },
+  }
+}
+
+function makeServer(initial) {
+  let state = initial
+  return {
+    get: () => state,
+    handle: async (method, body) => {
+      if (method === 'GET') return { ok: true, ...state, fixedPanelId: 'plugins' }
+      state = { initialized: body.initialized !== false, pinnedPanelIds: body.pinnedPanelIds.filter(id => id !== 'plugins') }
+      return { ok: true, ...state }
+    },
+  }
+}
+
+function makeRuntime(server, panelsInitial, pinsInitial) {
+  const panels = createStore(panelsInitial)
+  const unpinned = createStore(pinsInitial)
+  const face = {
+    setPinned: (id, pinned) => {
+      if (id === 'plugins') return
+      const current = unpinned.getSnapshot()
+      if (pinned !== current.includes(id)) return
+      unpinned.set(pinned ? current.filter(entry => entry !== id) : [...current, id])
+    },
+    hooks: { entryPins: unpinned, panels },
+  }
+  const entries = [{ inject: () => face }]
+  const disposers = []
+  const registered = []
+  const rpcCalls = []
+  const removed = []
+  const sections = [{ options: { id: 'general', order: 0 }, module: '@deepseek-ai/dsh-client-ui-settings-general' }, { options: { id: 'models', order: 10 }, module: '@deepseek-ai/dsh-client-ui-settings-models' }, { options: { id: 'dsh-plugin-demo', order: 30 }, module: 'dsh-plugin-demo' }]
+  const ctx = {
+    effect: (fn) => { const d = fn(); disposers.push(d); return d },
+    slots: {
+      entriesOfSlot: (key) => key === 'settings.section' ? sections : entries,
+      getVersion: () => 1,
+      subscribe: () => () => {},
+      inject: (key, cb) => { const d = cb(); if (typeof d === 'function') disposers.push(d); return () => {} },
+      register: (entry, component) => { registered.push({ entry, component }); return () => {} },
+    },
+    locale: { register: () => () => {}, bind: () => (key, params) => String(key) + (params ? JSON.stringify(params) : '') },
+    connection: {
+      rpc: { call: async (path, method, args) => { rpcCalls.push({ path, method, args }); return { ok: true, value: { deleted: true } } } },
+    },
+    get: (name) => name === 'sessions' ? {
+      refresh: async () => {},
+      handleSessionRemoved: (id) => removed.push(id),
+    } : undefined,
+  }
+  return { ctx, panels, unpinned, face, registered, rpcCalls, removed, dispose: () => disposers.forEach(d => d?.()) }
+}
+
+const fakeReact = {
+  createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+  Fragment: 'Fragment',
+  useState: () => [null, () => {}],
+  useEffect: () => {},
+  useSyncExternalStore: (_sub, get) => get(),
+}
+const fakePrimitives = {
+  MenuItemButton: (props, ...children) => ({ type: 'MenuItemButton', props: { ...props, children } }),
+  IconTrashOutlineRegular: () => ({ type: 'IconTrashOutlineRegular' }),
+  Button: (props, ...children) => ({ type: 'Button', props: { ...props, children } }),
+  Modal: (props, ...children) => ({ type: 'Modal', props: { ...props, children } }),
+}
+const requireStub = (name) => name === 'react' ? fakeReact : fakePrimitives
+
+async function loadClient(server, storage) {
+  let definition
+  const sandbox = {
+    window: {
+      __ModuleLoader__: { load: def => { definition = def } },
+      localStorage: {
+        getItem: key => (key in storage ? storage[key] : null),
+        setItem: (key, value) => { storage[key] = String(value) },
+      },
+    },
+    fetch: async (url, init = {}) => {
+      const method = init.method || 'GET'
+      const body = init.body ? JSON.parse(init.body) : undefined
+      const data = await server.handle(method, body)
+      return { ok: true, status: 200, json: async () => data }
+    },
+    JSON, Set, Array, Boolean, String, console,
+  }
+  vm.runInNewContext(clientSource, sandbox)
+  return definition.factory(requireStub)
+}
+
+const flush = () => new Promise(resolve => setTimeout(resolve, 0))
+
+test('first run unpins every customizable panel except plugins and persists', async () => {
+  const server = makeServer({ initialized: false, pinnedPanelIds: [] })
+  const storage = {}
+  const client = await loadClient(server, storage)
+  const rt = makeRuntime(server, [
+    { id: 'plugins', label: '插件' }, { id: 'schedules', label: '自动化任务' }, { id: 'forge', label: '工作台' },
+  ], [])
+  client.apply(rt.ctx)
+  await flush(); await flush()
+  assert.deepEqual(rt.unpinned.getSnapshot().slice().sort(), ['forge', 'schedules'])
+  assert.deepEqual(server.get().pinnedPanelIds, [])
+  assert.equal(server.get().initialized, true)
+  rt.dispose()
+})
+
+test('manual re-pin after first run is remembered across restart', async () => {
+  const server = makeServer({ initialized: true, pinnedPanelIds: [] })
+  const storage = {}
+  const first = await loadClient(server, storage)
+  const rt1 = makeRuntime(server, [
+    { id: 'plugins', label: '插件' }, { id: 'schedules', label: '自动化任务' }, { id: 'forge', label: '工作台' },
+  ], ['schedules', 'forge'])
+  first.apply(rt1.ctx)
+  await flush(); await flush()
+  // 模拟用户在“更多”里重新置顶“自动化任务”
+  rt1.face.setPinned('schedules', true)
+  await flush(); await flush()
+  assert.deepEqual(server.get().pinnedPanelIds, ['schedules'])
+  rt1.dispose()
+  // 重启：新的模块实例、新的侧栏存储（默认全部显示）
+  const second = await loadClient(server, storage)
+  const rt2 = makeRuntime(server, [
+    { id: 'plugins', label: '插件' }, { id: 'schedules', label: '自动化任务' }, { id: 'forge', label: '工作台' },
+  ], [])
+  second.apply(rt2.ctx)
+  await flush(); await flush()
+  assert.deepEqual(rt2.unpinned.getSnapshot().slice().sort(), ['forge'])
+  rt2.dispose()
+})
+
+test('waiting for panels avoids marking initialized on an empty list', async () => {
+  const server = makeServer({ initialized: false, pinnedPanelIds: [] })
+  const storage = {}
+  const client = await loadClient(server, storage)
+  const rt = makeRuntime(server, [], [])
+  client.apply(rt.ctx)
+  await flush(); await flush()
+  assert.equal(server.get().initialized, false)
+  rt.panels.set([{ id: 'plugins', label: '插件' }, { id: 'forge', label: '工作台' }])
+  await flush(); await flush()
+  assert.equal(server.get().initialized, true)
+  assert.deepEqual(rt.unpinned.getSnapshot(), ['forge'])
+  rt.dispose()
+})
+
+test('client registers delete menu, overlay dialog and host calls', async () => {
+  const server = makeServer({ initialized: true, pinnedPanelIds: [] })
+  const client = await loadClient(server, {})
+  const rt = makeRuntime(server, [{ id: 'plugins' }], [])
+  client.apply(rt.ctx)
+  await flush()
+  const menu = rt.registered.find(r => r.entry.name === 'sidebar.workspaces.session.menu.item')
+  const overlay = rt.registered.find(r => r.entry.name === 'shell.overlay')
+  assert.ok(menu && overlay)
+  assert.equal(menu.component.name, 'DeleteSessionMenuItem')
+  assert.equal(overlay.component.name, 'DeleteSessionDialog')
+  // menu item closes the menu and opens the dialog request
+  const menuInjected = menu.entry.inject()
+  let menuOpen = true
+  const props = {
+    sessionId: 'session-1', displayTitle: '示例',
+    useMenuOpenState: () => [menuOpen, open => { menuOpen = open }],
+    requestSessionDelete: menuInjected.requestSessionDelete,
+    t: key => key,
+  }
+  const item = menu.component(props)
+  assert.equal(typeof item.type, 'function')
+  assert.equal(item.type.name, 'MenuItemButton')
+  item.props.onSelect()
+  assert.equal(menuOpen, false)
+  const snapshot = menuInjected.hooks.deleteRequest.getSnapshot()
+  assert.equal(snapshot.sessionId, 'session-1')
+  assert.equal(snapshot.displayTitle, '示例')
+  // dialog share talks to the sessionDelete RPC and retires the row after refresh
+  const dialogInjected = overlay.entry.inject()
+  await dialogInjected.deleteSession('session-1')
+  assert.equal(rt.rpcCalls.length, 1)
+  assert.equal(rt.rpcCalls[0].method, 'sessionDelete/deleteSession')
+  assert.deepEqual(rt.removed, ['session-1'])
+  dialogInjected.settleDeleteRequest()
+  assert.equal(menuInjected.hooks.deleteRequest.getSnapshot(), null)
+  rt.dispose()
+})
+
+test('settings fold defaults follow installed plugins and sort by name', async () => {
+  const client = await loadClient(makeServer({ initialized: true, pinnedPanelIds: [] }), {})
+  const fold = client.__test__
+  const entries = [
+    { id: 'general', module: '@deepseek-ai/dsh-client-ui-settings-general', label: '通用设置' },
+    { id: 'models', module: '@deepseek-ai/dsh-client-ui-settings-models', label: '模型' },
+    { id: 'dsh-plugin-demo', module: 'dsh-plugin-demo', label: '演示插件' },
+    { id: 'anysearch', module: '@anysearch/anysearch-dsh', label: 'AnySearch' },
+    { id: 'ux-boost', module: '@local/dsh-ux-boost', label: '体验优化' },
+  ]
+  // 默认折叠：第三方插件 + 体验优化自己
+  assert.deepEqual(fold.foldedIdsFor({ folded: null }, entries).sort(), ['anysearch', 'dsh-plugin-demo', 'ux-boost'])
+  // 用户已保存选择时只保留当前仍存在的插件（卸载后自动消失）
+  assert.deepEqual(fold.foldedIdsFor({ folded: ['models', 'removed-plugin'] }, entries), ['models'])
+  // 按名字排序（中文按拼音，英文按字母）
+  const sorted = [...entries].sort(fold.byName).map(e => e.id)
+  assert.deepEqual(sorted, ['models', 'ux-boost', 'general', 'dsh-plugin-demo', 'anysearch'])
+  // 没有保存选择时 folded 为 null，保持“随安装插件动态默认”
+  const foldState = fold.loadFold()
+  assert.equal(foldState.enabled, true)
+  assert.equal(foldState.expanded, false)
+  assert.equal(foldState.folded, null)
+  const loaded = (await loadClient(makeServer({ initialized: true, pinnedPanelIds: [] }), {
+    'dsh-ux-boost.settingsFold.v1': JSON.stringify({ enabled: true, expanded: true, folded: ['models'] }),
+  })).__test__.loadFold()
+  assert.equal(loaded.expanded, true)
+  assert.deepEqual([...loaded.folded], ['models'])
+})
+
+test('client registers the UX Boost settings page without constraints editor', async () => {
+  const server = makeServer({ initialized: true, pinnedPanelIds: [] })
+  const client = await loadClient(server, {})
+  const rt = makeRuntime(server, [{ id: 'plugins' }], [])
+  client.apply(rt.ctx)
+  await flush()
+  const section = rt.registered.find(r => r.entry.name === 'settings.section' && r.entry.id === 'ux-boost')
+  assert.ok(section)
+  assert.equal(section.entry.order, 900)
+  const rendered = section.component({ t: (k, p) => k + (p ? String(p.n ?? '') : '') })
+  const json = JSON.stringify(rendered)
+  for (const key of ['features', 'enabled', 'expanded', 'choose']) assert.ok(json.includes(key), key)
+  assert.equal(json.includes('constraintsTitle'), false)
+  assert.equal(json.includes('textarea'), false)
+  assert.equal(rendered.children.filter(c => c && c.type === 'p').length, 0)
+  rt.dispose()
+})
+
+test('host entry no longer registers a constraints route', async () => {
+  const host = await import('./index.js')
+  assert.equal(host.handleConstraints, undefined)
+  const source = readFileSync(new URL('./index.js', import.meta.url), 'utf8')
+  assert.equal(/\/api\/dsh-ux-boost\/constraints/.test(source), false)
+  assert.equal(/handleConstraints/.test(source), false)
+})
+
+test.after(() => rmSync(dir, { recursive: true, force: true }))

@@ -1,0 +1,41 @@
+{
+  "name": "@local/dsh-ux-boost",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "DSH 体验优化：全局约束提醒（检测到 DSH 已内置注入时自动跳过，不占额外 token）、侧栏置顶管理、会话永久删除、设置页折叠。需先安装 AnySearch 插件（@anysearch/anysearch-dsh），否则依赖其能力的约束无法满足。",
+  "icon": "icon.svg",
+  "engines": {
+    "dsh": "^0.3.0-rc.2"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale",
+    "icon.svg",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-primitives"
+      ]
+    }
+  }
+}

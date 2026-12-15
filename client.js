@@ -1,0 +1,669 @@
+/**
+ * dsh-ux-boost — Client half (single file).
+ *
+ * 1. Sidebar panel pin policy: on first enable unpin every customizable panel
+ *    (plugins and the More menu are fixed); afterwards remember manual pins in
+ *    /api/dsh-ux-boost/pins, with localStorage as a fallback.
+ * 2. Session deletion UI (merged from dsh-session-clean-delete): a “删除会话”
+ *    row-menu item and the confirmation dialog over shell.overlay.
+ */
+window.__ModuleLoader__.load({
+  id: '@local/dsh-ux-boost',
+  factory(require) {
+    const React = require('react')
+    const Primitives = require('@deepseek-ai/dsh-client-ui-primitives')
+
+    const FIXED_PANEL_ID = 'plugins'
+    const ROUTE = '/api/dsh-ux-boost/pins'
+    const STORAGE_KEY = 'dsh-ux-boost.pins.v1'
+    const DELETE_NS = 'uxBoostSessionDelete'
+
+    // ─── pin policy ───
+
+    const cleanIds = (value) => Array.isArray(value)
+      ? [...new Set(value.filter(id => typeof id === 'string' && id !== FIXED_PANEL_ID))]
+      : []
+
+    const sameIds = (a, b) => {
+      const x = cleanIds(a).sort()
+      const y = cleanIds(b).sort()
+      return x.length === y.length && x.every((id, index) => id === y[index])
+    }
+
+    function loadLocal() {
+      try {
+        const raw = window.localStorage.getItem(STORAGE_KEY)
+        if (!raw) return undefined
+        const parsed = JSON.parse(raw)
+        if (!parsed || !Array.isArray(parsed.pinnedPanelIds)) return undefined
+        return { initialized: parsed.initialized === true, pinnedPanelIds: cleanIds(parsed.pinnedPanelIds) }
+      } catch { return undefined }
+    }
+
+    function saveLocal(state) {
+      try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state)) } catch { /* 忽略存储不可用 */ }
+    }
+
+    async function loadRemote() {
+      try {
+        const res = await fetch(ROUTE, { method: 'GET', headers: { accept: 'application/json' }, cache: 'no-store' })
+        if (!res.ok) return undefined
+        const data = await res.json()
+        if (!data || data.ok !== true || !Array.isArray(data.pinnedPanelIds)) return undefined
+        return { initialized: data.initialized === true, pinnedPanelIds: cleanIds(data.pinnedPanelIds) }
+      } catch { return undefined }
+    }
+
+    async function saveRemote(state) {
+      try {
+        const res = await fetch(ROUTE, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(state),
+        })
+        if (!res.ok) return false
+        const data = await res.json().catch(() => undefined)
+        return Boolean(data && data.ok === true)
+      } catch { return false }
+    }
+
+    function applyPins(ctx) {
+      let disposed = false
+      let attached = null
+      let state = null
+      let applying = false
+
+      const panelsOf = () => attached?.panels.getSnapshot() || []
+      const derivePinned = (panels) => {
+        const unpinned = new Set(attached?.pins.getSnapshot() || [])
+        return panels
+          .filter(panel => panel && panel.id !== FIXED_PANEL_ID && !unpinned.has(panel.id))
+          .map(panel => panel.id)
+      }
+
+      /** Apply the saved policy: anything outside the allow-list is unpinned. */
+      const enforce = () => {
+        if (!attached || !state) return
+        const allowed = new Set(state.pinnedPanelIds)
+        applying = true
+        try {
+          for (const panel of panelsOf()) {
+            if (!panel || panel.id === FIXED_PANEL_ID) continue
+            if (!allowed.has(panel.id)) attached.face.setPinned(panel.id, false)
+          }
+        } finally { applying = false }
+      }
+
+      const persist = (nextPinned) => {
+        if (disposed || !state) return
+        const normalized = cleanIds(nextPinned).sort()
+        if (state.initialized === true && sameIds(normalized, state.pinnedPanelIds)) return
+        state = { initialized: true, pinnedPanelIds: normalized }
+        saveLocal(state)
+        void saveRemote(state)
+      }
+
+      /** First run: unpin every customizable panel and record initialization. */
+      const initializeIfNeeded = () => {
+        if (!attached || !state || state.initialized === true) return
+        const panels = panelsOf()
+        if (panels.length === 0) return
+        enforce()
+        state = { initialized: true, pinnedPanelIds: derivePinned(panels) }
+        saveLocal(state)
+        void saveRemote(state)
+      }
+
+      const onPinsChange = () => {
+        if (applying || !attached || !state) return
+        const panels = panelsOf()
+        if (panels.length === 0) return
+        const registered = new Set(panels.map(panel => panel.id))
+        // 暂时未注册的面板入口（例如对应插件被停用）保留原来的置顶记忆。
+        const preserved = state.pinnedPanelIds.filter(id => !registered.has(id))
+        persist([...derivePinned(panels), ...preserved])
+      }
+
+      const onPanelsChange = () => {
+        if (applying || !attached || !state) return
+        enforce()
+        initializeIfNeeded()
+      }
+
+      const detach = () => {
+        if (!attached) return
+        try { attached.unsubPins() } catch { /* 忽略 */ }
+        try { attached.unsubPanels() } catch { /* 忽略 */ }
+        attached = null
+        state = null
+      }
+
+      const findFace = () => {
+        const entries = ctx.slots.entriesOfSlot('sidebar') || []
+        for (const entry of entries) {
+          if (!entry || typeof entry.inject !== 'function') continue
+          try {
+            const face = entry.inject()
+            if (face && typeof face.setPinned === 'function'
+              && face.hooks && face.hooks.entryPins && face.hooks.panels) return face
+          } catch { /* 不是侧栏的注入面 */ }
+        }
+        return undefined
+      }
+
+      const attach = (face) => {
+        if (disposed) return
+        if (attached && attached.face.setPinned === face.setPinned) return
+        detach()
+        const pins = face.hooks.entryPins
+        const panels = face.hooks.panels
+        const mine = {
+          face, pins, panels,
+          unsubPins: pins.subscribe(onPinsChange),
+          unsubPanels: panels.subscribe(onPanelsChange),
+        }
+        attached = mine
+        void (async () => {
+          const remote = await loadRemote()
+          const local = loadLocal()
+          if (disposed || attached !== mine) return
+          let loaded = remote
+          // 远端尚未初始化（如数据文件被删）而本地有已初始化记录时，以本地为准并回写。
+          if ((!remote || remote.initialized !== true) && local && local.initialized === true) loaded = local
+          state = loaded
+            ? { initialized: loaded.initialized === true, pinnedPanelIds: loaded.pinnedPanelIds }
+            : { initialized: false, pinnedPanelIds: [] }
+          if (loaded && remote && remote.initialized !== true && loaded.initialized === true) {
+            saveLocal(state)
+            void saveRemote(state)
+          }
+          enforce()
+          initializeIfNeeded()
+        })()
+      }
+
+      ctx.effect(() => {
+        let stopSubscribe
+        const tryAttach = () => {
+          const face = findFace()
+          if (face) attach(face)
+        }
+        const stopInject = ctx.slots.inject('sidebar', () => {
+          stopSubscribe = ctx.slots.subscribe('sidebar', tryAttach)
+          tryAttach()
+          return () => {
+            if (stopSubscribe) { stopSubscribe(); stopSubscribe = undefined }
+          }
+        })
+        return () => {
+          disposed = true
+          try { stopInject() } catch { /* 忽略 */ }
+          if (stopSubscribe) { try { stopSubscribe() } catch { /* 忽略 */ } }
+          detach()
+        }
+      }, 'dsh-ux-boost: sidebar pin policy')
+    }
+
+    // ─── session deletion UI (merged from dsh-session-clean-delete) ───
+
+    const zh = {
+      'menu.delete': '删除会话',
+      'dialog.title': '永久删除会话？',
+      'dialog.desc': '将永久删除“{title}”的会话记录及其派生数据。此操作无法撤销，也不会放入回收站。',
+      'dialog.loading': '正在读取会话信息…',
+      'dialog.live': '该会话当前仍在本机打开中；删除后无法再打开或恢复。',
+      'dialog.stop': '正在运行的工作会先被停止，与该会话绑定的提醒也会一并删除。',
+      'dialog.reminders': '将一并删除 {n} 个提醒。',
+      'dialog.size': '会话日志约 {size}。',
+      'activity.aria': '将被一并删除的内容',
+      'activity.turn.one': '{n} 个进行中的轮次',
+      'activity.turn.other': '{n} 个进行中的轮次',
+      'activity.subagent.one': '{names}',
+      'activity.subagent.other': '{names}',
+      'activity.job.one': '{names}',
+      'activity.job.other': '{names}',
+      'activity.schedule.one': '{names}',
+      'activity.schedule.other': '{names}',
+      'activity.other': '{n} 项其他活动',
+      'close': '关闭',
+      'cancel': '取消',
+      'confirm': '永久删除',
+      'pending': '正在删除…',
+      'failed': '删除失败',
+    }
+
+    const en = {
+      'menu.delete': 'Delete session',
+      'dialog.title': 'Permanently delete this session?',
+      'dialog.desc': '“{title}” and its derived data are removed for good. This cannot be undone and nothing goes to a trash folder.',
+      'dialog.loading': 'Reading session details…',
+      'dialog.live': 'This session is still open on this machine. It cannot be reopened or restored afterwards.',
+      'dialog.stop': 'Any running work is stopped first, and reminders bound to the session are deleted with it.',
+      'dialog.reminders': '{n} reminder will be deleted with it.',
+      'dialog.size': 'The session log is about {size}.',
+      'activity.aria': 'What else this removes',
+      'activity.turn.one': '{n} turn in progress',
+      'activity.turn.other': '{n} turns in progress',
+      'activity.subagent.one': '{names}',
+      'activity.subagent.other': '{names}',
+      'activity.job.one': '{names}',
+      'activity.job.other': '{names}',
+      'activity.schedule.one': '{names}',
+      'activity.schedule.other': '{names}',
+      'activity.other': '{n} other activity',
+      'close': 'Close',
+      'cancel': 'Cancel',
+      'confirm': 'Delete permanently',
+      'pending': 'Deleting…',
+      'failed': 'Deletion failed',
+    }
+
+    /** Tiny observable store for the pending delete request. */
+    function createStore(initial) {
+      let value = initial
+      const listeners = new Set()
+      return {
+        getSnapshot: () => value,
+        subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener) } },
+        set(next) { value = next; for (const listener of [...listeners]) listener() },
+      }
+    }
+
+    /** Call one `sessionDelete` host method over /api RPC and unwrap the result envelope. */
+    async function callHost(ctx, method, request) {
+      const result = await ctx.connection.rpc.call('/api', `sessionDelete/${method}`, { args: { request } })
+      if (!result.ok) {
+        const failure = new Error(result.error?.message ?? `the host refused sessionDelete/${method}`)
+        failure.code = result.error?.code
+        throw failure
+      }
+      return result.value
+    }
+
+    function formatSize(bytes) {
+      if (bytes < 1024) return `${bytes} B`
+      const units = ['KB', 'MB', 'GB']
+      let value = bytes / 1024
+      let unit = 0
+      while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1 }
+      return `${value >= 10 ? value.toFixed(0) : value.toFixed(1)} ${units[unit]}`
+    }
+
+    function DeleteSessionMenuItem(props) {
+      const { sessionId, displayTitle, useMenuOpenState, requestSessionDelete, t } = props
+      const [, setMenuOpen] = useMenuOpenState()
+      return React.createElement(Primitives.MenuItemButton, {
+        icon: React.createElement(Primitives.IconTrashOutlineRegular, { size: 14 }),
+        danger: true,
+        separatorBefore: true,
+        onSelect: () => {
+          setMenuOpen(false)
+          requestSessionDelete({ sessionId, displayTitle })
+        },
+      }, t('menu.delete'))
+    }
+
+    /** One activity family as one line; unknown kinds fall through to a generic count. */
+    function activityLine(entry, t) {
+      const n = entry.items.length
+      const names = entry.items.map(item => item.label ?? item.id).join(', ')
+      if (!['turn', 'subagent', 'job', 'schedule'].includes(entry.kind)) return t('activity.other', { n })
+      const plural = n === 1 ? 'one' : 'other'
+      if (entry.kind === 'turn') return t(`activity.turn.${plural}`, { n, names })
+      return t(`activity.${entry.kind}.${plural}`, { n, names })
+    }
+
+    /** The confirmation dialog; mounted per request so its state dies with the request. */
+    function DeleteSessionForm(props) {
+      const { request, describeSession, deleteSession, onSettle, t } = props
+      const [details, setDetails] = React.useState(null)
+      const [loadError, setLoadError] = React.useState(null)
+      const [deleting, setDeleting] = React.useState(false)
+      const [error, setError] = React.useState(null)
+      React.useEffect(() => {
+        let live = true
+        describeSession(request.sessionId).then((described) => {
+          if (live) setDetails(described)
+        }).catch((reason) => {
+          if (live) setLoadError(reason instanceof Error ? reason.message : String(reason))
+        })
+        return () => { live = false }
+      }, [request.sessionId])
+      const close = () => { if (!deleting) onSettle() }
+      const confirm = () => {
+        if (deleting) return
+        setDeleting(true)
+        setError(null)
+        deleteSession(request.sessionId).then(() => onSettle()).catch((reason) => {
+          setDeleting(false)
+          setError(reason instanceof Error ? reason.message : String(reason))
+        })
+      }
+      const active = (details?.activity ?? []).filter(entry => entry.items.length > 0)
+      const reminders = active
+        .filter(entry => entry.kind === 'schedule')
+        .reduce((sum, entry) => sum + entry.items.length, 0)
+      const notes = []
+      if (details?.live) notes.push(t('dialog.live'))
+      notes.push(t('dialog.stop'))
+      if (reminders > 0) notes.push(t('dialog.reminders', { n: reminders }))
+
+      const footer = React.createElement(React.Fragment, null,
+        React.createElement(Primitives.Button, { variant: 'outline', disabled: deleting, onClick: close, key: 'cancel' }, t('cancel')),
+        React.createElement(Primitives.Button, { variant: 'outline', disabled: deleting, onClick: confirm, key: 'confirm' }, deleting ? t('pending') : t('confirm')),
+      )
+      const list = React.createElement('ul', { 'aria-label': t('activity.aria') },
+        ...notes.map((note, index) => React.createElement('li', { key: `note-${String(index)}` }, note)),
+        ...active.map((entry, index) => React.createElement('li', { key: `activity-${entry.kind}-${String(index)}` }, activityLine(entry, t))),
+      )
+      const children = [list]
+      if (details === null && loadError === null) {
+        children.push(React.createElement('div', { role: 'status', key: 'loading' }, t('dialog.loading')))
+      }
+      if (details?.sizeBytes !== null && details?.sizeBytes !== undefined) {
+        children.push(React.createElement('div', { key: 'size' }, t('dialog.size', { size: formatSize(details.sizeBytes) })))
+      }
+      if (deleting) {
+        children.push(React.createElement('div', { role: 'status', key: 'pending' }, t('pending')))
+      }
+      if ((error ?? loadError) !== null) {
+        children.push(React.createElement('div', { role: 'alert', key: 'error' },
+          React.createElement('strong', null, `${t('failed')}: `),
+          error ?? loadError,
+        ))
+      }
+      return React.createElement(Primitives.Modal, {
+        open: true,
+        onClose: close,
+        closeLabel: t('close'),
+        title: t('dialog.title'),
+        description: t('dialog.desc', { title: request.displayTitle }),
+        footer,
+      }, ...children)
+    }
+
+    /** The `shell.overlay` entry: nothing without a request, otherwise one dialog per request. */
+    function DeleteSessionDialog(props) {
+      const { useDeleteRequest, settleDeleteRequest, describeSession, deleteSession, t } = props
+      const request = useDeleteRequest((pending) => pending)
+      if (request === null) return null
+      return React.createElement(DeleteSessionForm, {
+        key: request.sessionId,
+        request, describeSession, deleteSession, onSettle: settleDeleteRequest, t,
+      })
+    }
+
+    function applySessionDelete(ctx) {
+      const deleteRequest = createStore(null)
+      /** Ids this page deleted, re-retired after each refresh until the Host agrees. */
+      const retired = new Set()
+      ctx.effect(() => ctx.locale.register(DELETE_NS, { zh, en }), 'dsh-ux-boost: session delete dictionaries')
+
+      const menuInjected = () => ({
+        hooks: { deleteRequest },
+        requestSessionDelete: (request) => deleteRequest.set(request),
+      })
+      const dialogInjected = () => ({
+        hooks: { deleteRequest },
+        settleDeleteRequest: () => deleteRequest.set(null),
+        describeSession: (sessionId) => callHost(ctx, 'describe', { sessionId }),
+        deleteSession: async (sessionId) => {
+          const result = await callHost(ctx, 'deleteSession', { sessionId })
+          retired.add(sessionId)
+          const sessions = ctx.get('sessions')
+          await sessions?.refresh()
+          for (const id of retired) sessions?.handleSessionRemoved(id)
+          return result
+        },
+      })
+
+      ctx.slots.inject('sidebar.workspaces.session.menu.item', () => ctx.slots.register({
+        name: 'sidebar.workspaces.session.menu.item',
+        id: 'dsh-ux-boost-session-delete',
+        order: 500,
+        locale: DELETE_NS,
+        inject: menuInjected,
+      }, DeleteSessionMenuItem))
+
+      ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+        name: 'shell.overlay',
+        id: 'dsh-ux-boost-session-delete',
+        locale: DELETE_NS,
+        inject: dialogInjected,
+      }, DeleteSessionDialog))
+    }
+
+    // ─── settings page folding + settings page ───
+    // 设置侧栏按用户选择折叠任意设置项；开关、功能说明和全局约束编辑都在「设置 → 体验优化」。
+
+    const FOLD_KEY = 'dsh-ux-boost.settingsFold.v1'
+    const SETTINGS_NS = 'uxBoostSettings'
+    const SETTINGS_SECTION_ID = 'ux-boost'
+
+    const loadFold = () => {
+      try {
+        const v = JSON.parse(window.localStorage.getItem(FOLD_KEY) || 'null')
+        if (v && typeof v === 'object') {
+          return {
+            enabled: v.enabled !== false,
+            expanded: v.expanded === true,
+            folded: Array.isArray(v.folded) ? v.folded.filter(id => typeof id === 'string') : null,
+          }
+        }
+      } catch { /* 忽略脏数据 */ }
+      return { enabled: true, expanded: false, folded: null }
+    }
+
+    const sectionEntry = (entry) => ({
+      id: entry?.options?.id,
+      order: entry?.options?.order ?? 0,
+      module: entry?.module ?? '',
+      label: typeof entry?.options?.label === 'function' ? entry.options.label() : entry?.options?.label,
+    })
+
+    /** 显示名排序（忽略大小写），同名的按 id。 */
+    const byName = (a, b) => String(a.label || a.id || '').localeCompare(String(b.label || b.id || ''), 'zh-Hans-CN') || String(a.id).localeCompare(String(b.id))
+
+    /** 需要折叠的条目：用户已保存选择时用保存值（仅保留当前存在的 id）；否则默认第三方插件 + 体验优化自己。 */
+    const foldedIdsFor = (state, entries) => {
+      const existing = new Set(entries.map(entry => entry.id))
+      if (Array.isArray(state?.folded)) return state.folded.filter(id => existing.has(id))
+      return entries.filter(entry => entry.id === SETTINGS_SECTION_ID || !String(entry.module || '').startsWith('@deepseek-ai/')).map(entry => entry.id)
+    }
+
+
+    function applySettingsFold(ctx) {
+      const zh = {
+        nav: '体验优化',
+        title: '体验优化',
+        features: '全局约束提醒 · 侧栏置顶管理 · 会话永久删除 · 设置页折叠',
+        foldTitle: '设置页折叠',
+        enabled: '启用折叠',
+        enabledDesc: '关闭后设置侧栏恢复原生平铺。',
+        expanded: '展开折叠项',
+        expandedDesc: '切换折叠分组的展开或收起；也可直接点击设置侧栏里的分组行。',
+        choose: '选择要折叠的设置项',
+        chooseDesc: '勾选的设置项会收进设置侧栏底部的折叠分组；当前打开的页面保持可见。',
+        foldedCount: '折叠项（{n}）',
+      }
+      const en = {
+        nav: 'UX Boost',
+        title: 'UX Boost',
+        features: 'Global constraints reminder · Sidebar pin management · Permanent session delete · Settings folding',
+        foldTitle: 'Settings page folding',
+        enabled: 'Enable folding',
+        enabledDesc: 'Turn off to restore the native flat settings navigation.',
+        expanded: 'Expand folded items',
+        expandedDesc: 'Toggle the folded group; you can also click the group row in the settings sidebar.',
+        choose: 'Choose settings to fold',
+        chooseDesc: 'Checked entries move into the folded group at the bottom of the settings sidebar; the page you are viewing stays visible.',
+        foldedCount: 'Folded ({n})',
+      }
+      ctx.effect(() => ctx.locale.register(SETTINGS_NS, { zh, en }), 'dsh-ux-boost: settings dictionary')
+
+      const store = { state: loadFold(), listeners: new Set() }
+      const commit = (next) => {
+        store.state = {
+          enabled: next.enabled !== false,
+          expanded: next.expanded === true,
+          folded: Array.isArray(next.folded) ? [...new Set(next.folded.filter(id => typeof id === 'string'))] : null,
+        }
+        try { window.localStorage.setItem(FOLD_KEY, JSON.stringify(store.state)) } catch { /* 忽略存储不可用 */ }
+        for (const listener of [...store.listeners]) listener()
+        schedule()
+      }
+      const subscribe = (listener) => { store.listeners.add(listener); return () => { store.listeners.delete(listener) } }
+      const getSnapshot = () => store.state
+
+      let timer = 0
+      const listCells = (list) => [...list.children].filter(el => el.tagName === 'BUTTON' && el.dataset.uxfold !== 'head')
+      const findNav = () => {
+        const lists = document.querySelectorAll('[class*="navList"]')
+        for (const list of lists) {
+          if (!list.closest || !list.closest('[role="dialog"]')) continue
+          if (listCells(list).length >= 3) return list
+        }
+        return null
+      }
+      const entries = () => {
+        const raw = ctx.slots.entriesOfSlot('settings.section') || []
+        return raw.map(sectionEntry).filter(entry => typeof entry.id === 'string').sort((a, b) => a.order - b.order)
+      }
+      const foldedIdsOf = (state, rowEntries) => foldedIdsFor(state, rowEntries)
+
+      const HEAD_CSS = 'display:flex;align-items:center;gap:8px;box-sizing:border-box;width:100%;height:36px;padding:6px 14px;border:none;border-radius:0;background:transparent;color:var(--dsw-alias-label-tertiary,#8a8f98);font:inherit;font-size:12px;line-height:18px;text-align:left;cursor:pointer;user-select:none;'
+      const sync = () => {
+        try {
+          const list = findNav()
+          if (!list) return
+          const rowEntries = entries()
+          const cells = listCells(list)
+          // 数量对不上时宁可不动，避免把入口认错位置。
+          if (cells.length !== rowEntries.length) return
+          const foldSet = new Set(foldedIdsOf(store.state, rowEntries))
+          const foldedIdx = []
+          for (let i = 0; i < rowEntries.length; i++) if (foldSet.has(rowEntries[i].id)) foldedIdx.push(i)
+          let head = list.querySelector('[data-uxfold="head"]')
+          if (!store.state.enabled || foldedIdx.length === 0) {
+            if (head) { head.remove(); head = null }
+            for (const cell of cells) {
+              if (cell.style.display === 'none') cell.style.display = ''
+              if (cell.style.order !== '') cell.style.order = ''
+            }
+            return
+          }
+          const active = cells.findIndex(cell => cell.getAttribute('aria-current') === 'true')
+          const isFlex = /^(flex|grid)$/.test(getComputedStyle(list).display)
+          const foldedSet = new Set(foldedIdx)
+          for (let i = 0; i < cells.length; i++) {
+            const wantOrder = isFlex ? (foldedSet.has(i) ? '2' : '0') : ''
+            if (cells[i].style.order !== wantOrder) cells[i].style.order = wantOrder
+            const hide = foldedSet.has(i) && !store.state.expanded && i !== active
+            const wantDisplay = hide ? 'none' : ''
+            if (cells[i].style.display !== wantDisplay) cells[i].style.display = wantDisplay
+          }
+          if (!head) {
+            head = document.createElement('button')
+            head.type = 'button'
+            head.dataset.uxfold = 'head'
+            head.setAttribute('aria-expanded', 'false')
+            head.addEventListener('click', () => {
+              const latest = loadFold()
+              commit({ enabled: latest.enabled, expanded: !latest.expanded, folded: latest.folded })
+            })
+          }
+          if (head.parentElement !== list) list.appendChild(head)
+          const t = ctx.locale.bind(SETTINGS_NS)
+          const label = (store.state.expanded ? '▾ ' : '▸ ') + t('foldedCount', { n: foldedIdx.length })
+          if (head.textContent !== label) head.textContent = label
+          const aria = String(store.state.expanded)
+          if (head.getAttribute('aria-expanded') !== aria) head.setAttribute('aria-expanded', aria)
+          if (head.style.cssText !== HEAD_CSS) head.style.cssText = HEAD_CSS
+          if (head.style.order !== '1') head.style.order = '1'
+        } catch { /* 绝不因折叠破坏设置页 */ }
+      }
+
+      const schedule = () => {
+        if (timer) return
+        timer = setTimeout(() => { timer = 0; sync() }, 60)
+      }
+
+      const ROW_STYLE = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, padding: '14px 0', borderBottom: '0.5px solid var(--dsw-alias-border-l2)' }
+      const TEXT_STYLE = { minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }
+      const TITLE_STYLE = { fontSize: 13, lineHeight: '20px', fontWeight: 500, color: 'var(--dsw-alias-label-primary)' }
+      const DESC_STYLE = { fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-tertiary, #8a8f98)' }
+      const H3_STYLE = { margin: '18px 0 2px', fontSize: 13, lineHeight: '22px', fontWeight: 500, color: 'var(--dsw-alias-label-primary)' }
+
+      function SettingsPage(props) {
+        const t = props.t || ((key) => key)
+        const current = React.useSyncExternalStore(subscribe, getSnapshot)
+        const version = React.useSyncExternalStore(
+          (notify) => typeof ctx.slots.subscribe === 'function' ? ctx.slots.subscribe('settings.section', notify) : () => {},
+          () => typeof ctx.slots.getVersion === 'function' ? ctx.slots.getVersion('settings.section') : 0,
+        )
+        const sections = entries().sort(byName)
+        const foldedIds = foldedIdsFor(current, entries())
+        void version
+        const toggleFold = (id, checked) => {
+          const next = new Set(foldedIds)
+          if (checked) next.add(id); else next.delete(id)
+          commit({ enabled: current.enabled, expanded: current.expanded, folded: [...next] })
+        }
+        const makeSwitch = (checked, onChange, label, disabled) => Primitives.Switch
+          ? React.createElement(Primitives.Switch, { checked, onChange, label, disabled: Boolean(disabled) })
+          : React.createElement('input', { type: 'checkbox', role: 'switch', checked, disabled: Boolean(disabled), 'aria-label': label, onChange: () => onChange(!checked) })
+        return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', width: '100%', gap: 0 } },
+          React.createElement('h2', { style: { margin: '0 0 4px', fontSize: 18, lineHeight: '28px', fontWeight: 500, color: 'var(--dsw-alias-label-primary)' } }, t('title')),
+          React.createElement('div', { style: { fontSize: 12, lineHeight: '18px', marginBottom: 8, color: 'var(--dsw-alias-label-tertiary, #8a8f98)' } }, t('features')),
+          React.createElement('h3', { style: H3_STYLE }, t('foldTitle')),
+          React.createElement('div', { style: ROW_STYLE },
+            React.createElement('div', { style: TEXT_STYLE },
+              React.createElement('div', { style: TITLE_STYLE }, t('enabled')),
+              React.createElement('div', { style: DESC_STYLE }, t('enabledDesc')),
+            ),
+            makeSwitch(current.enabled, (next) => commit({ enabled: next, expanded: current.expanded, folded: current.folded }), t('enabled'), false),
+          ),
+          React.createElement('div', { style: ROW_STYLE },
+            React.createElement('div', { style: TEXT_STYLE },
+              React.createElement('div', { style: TITLE_STYLE }, t('expanded')),
+              React.createElement('div', { style: DESC_STYLE }, t('expandedDesc')),
+            ),
+            makeSwitch(current.expanded, (next) => commit({ enabled: current.enabled, expanded: next, folded: current.folded }), t('expanded'), !current.enabled),
+          ),
+          React.createElement('div', { style: { padding: '12px 0 4px' } },
+            React.createElement('div', { style: TITLE_STYLE }, t('choose')),
+            React.createElement('div', { style: DESC_STYLE }, t('chooseDesc')),
+            ...sections.map(section => React.createElement('label', { key: section.id, style: { display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', fontSize: 13, lineHeight: '20px', color: 'var(--dsw-alias-label-primary)', cursor: current.enabled ? 'pointer' : 'default', opacity: current.enabled ? 1 : 0.5 } },
+              React.createElement('input', { type: 'checkbox', checked: foldedIds.includes(section.id), disabled: !current.enabled, onChange: (event) => toggleFold(section.id, event.target.checked) }),
+              React.createElement('span', null, section.label || section.id),
+            )),
+          ),
+        )
+      }
+
+      // 设置页入口：默认也在折叠项里，但当前打开时始终可见。
+      ctx.slots.inject('settings.section', () => ctx.slots.register({
+        name: 'settings.section',
+        id: SETTINGS_SECTION_ID,
+        order: 900,
+        label: () => ctx.locale.bind(SETTINGS_NS)('nav'),
+        locale: SETTINGS_NS,
+      }, SettingsPage))
+
+      // DOM 折叠跟随 React 重渲染；组件不可用（如纯 Node 测试）时静默跳过。
+      if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return
+      const observer = new MutationObserver(() => schedule())
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-current', 'class', 'style'] })
+      schedule()
+      ctx.effect(() => () => { observer.disconnect(); if (timer) clearTimeout(timer) }, 'dsh-ux-boost: settings fold observer')
+    }
+
+    function apply(ctx) {
+      applyPins(ctx)
+      try { applySessionDelete(ctx) } catch (error) { console.error('[dsh-ux-boost] session delete UI failed to register:', error) }
+      try { applySettingsFold(ctx) } catch (error) { console.error('[dsh-ux-boost] settings fold failed to register:', error) }
+    }
+
+    return { name: 'dsh-ux-boost', inject: ['slots', 'locale', 'connection'], apply, __test__: { loadFold, foldedIdsFor, byName } }
+  },
+})
