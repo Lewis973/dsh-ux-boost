@@ -476,12 +476,13 @@ window.__ModuleLoader__.load({
       const zh = {
         nav: '体验优化',
         title: '体验优化',
-        features: '全局约束提醒 · 侧栏置顶管理 · 会话永久删除 · 设置页折叠',
+        features: '全局约束提醒 · 侧栏置顶管理 · 会话永久删除 · 设置页折叠 · 模型渠道合并',
         usageTitle: '功能与入口',
         usageConstraints: '全局约束提醒：每条消息自动附上 ~/.dsh/AGENTS.md；DSH 已内置注入时自动跳过。',
         usagePins: '侧栏置顶管理：左侧栏“更多”菜单里固定或取消入口，重启后保持。',
         usageDelete: '会话永久删除：左侧栏会话行右侧“…”→“删除会话”，确认后永久删除。',
         usageFold: '设置页折叠：在本页勾选要折叠的设置项，收进侧栏底部“折叠项”。',
+        usageModels: '模型渠道合并：模型菜单里同名模型合并一行，只显示模型名；悬停显示渠道（用渠道名，如 CodeArts；不显示 DeepSeek 账号）切换。',
         foldTitle: '设置页折叠',
         enabled: '启用折叠',
         enabledDesc: '关闭后设置侧栏恢复原生平铺。',
@@ -494,12 +495,13 @@ window.__ModuleLoader__.load({
       const en = {
         nav: 'UX Boost',
         title: 'UX Boost',
-        features: 'Global constraints reminder · Sidebar pin management · Permanent session delete · Settings folding',
+        features: 'Global constraints reminder · Sidebar pin management · Permanent session delete · Settings folding · Model channel merge',
         usageTitle: 'Features and entry points',
         usageConstraints: 'Global constraints reminder: every message appends ~/.dsh/AGENTS.md; skipped automatically when DSH already injects it.',
         usagePins: 'Sidebar pin management: pin or unpin entries from the sidebar “More” menu; kept across restarts.',
         usageDelete: 'Permanent session delete: sidebar session row “…” → “Delete session”, then confirm to delete for good.',
         usageFold: 'Settings folding: tick entries here to fold them into the “Folded” group at the bottom of the sidebar.',
+        usageModels: 'Model channel merge: same-name models merge into one row showing only the model name; hover shows channels labeled by display name (e.g. CodeArts, no DeepSeek account entry) to switch.',
         foldTitle: 'Settings page folding',
         enabled: 'Enable folding',
         enabledDesc: 'Turn off to restore the native flat settings navigation.',
@@ -627,7 +629,7 @@ window.__ModuleLoader__.load({
           React.createElement('h2', { style: { margin: '0 0 4px', fontSize: 18, lineHeight: '28px', fontWeight: 500, color: 'var(--dsw-alias-label-primary)' } }, t('title')),
           React.createElement('div', { style: { fontSize: 12, lineHeight: '18px', marginBottom: 8, color: 'var(--dsw-alias-label-tertiary, #8a8f98)' } }, t('features')),
           React.createElement('h3', { style: H3_STYLE }, t('usageTitle')),
-          ...['usageConstraints', 'usagePins', 'usageDelete', 'usageFold'].map((key) => React.createElement('div', { key, style: GUIDE_STYLE }, t(key))),
+          ...['usageConstraints', 'usagePins', 'usageDelete', 'usageFold', 'usageModels'].map((key) => React.createElement('div', { key, style: GUIDE_STYLE }, t(key))),
           React.createElement('h3', { style: H3_STYLE }, t('foldTitle')),
           React.createElement('div', { style: ROW_STYLE },
             React.createElement('div', { style: TEXT_STYLE },
@@ -671,12 +673,232 @@ window.__ModuleLoader__.load({
       ctx.effect(() => () => { observer.disconnect(); if (timer) clearTimeout(timer) }, 'dsh-ux-boost: settings fold observer')
     }
 
+    // ─── model menu: merge same-name models across providers ───
+    // 模型菜单里同名/相似名模型合并成一行；一级行只显示模型名，悬停按渠道显示名（如 CodeArts）选渠道，不显示 DeepSeek 账号。
+
+    /** 清理展示名里的价格/促销修饰：' · x0.06'、闲时 5 折、夜间折扣、限时免费等。 */
+    const modelCleanName = (name) => String(name || '')
+      .replace(/\s*[·•]\s*x\s*\d+(?:\.\d+)?/giu, ' ')
+      .replace(/(闲时\s*\d+\s*折|夜间折扣|限时免费)/gu, ' ')
+      .replace(/\s+/gu, ' ')
+      .trim()
+    /** 去掉末尾数字后缀的模型基名：deepseek-v4.1-flash-1214 → deepseek-v4.1-flash。 */
+    const modelBaseName = (name) => {
+      const cleaned = modelCleanName(name)
+      const base = cleaned.replace(/[\s_\-.·]*\d+\s*$/u, '').trim()
+      return base || cleaned || String(name || '')
+    }
+    /** 合并分组键：基名忽略大小写与分隔符，'类似名字'归到同一组。 */
+    const modelGroupKey = (name) => modelBaseName(name).toLowerCase().replace(/[^a-z0-9\u4e00-\u9fa5]/gu, '')
+    /** 渠道短后缀：取清理后名称末尾的数字（v4.1f1017 → 1017）；仅保留解析，不再用于渠道标签。 */
+    const modelSuffix = (name) => {
+      const m = modelCleanName(name).match(/(\d+)\s*$/u)
+      return m ? m[1] : ''
+    }
+    /** 把模型行按基名分组，只返回成员 > 1 的组（纯函数，供测试）。 */
+    const groupModels = (items) => {
+      const groups = new Map()
+      for (const item of items) {
+        const key = modelGroupKey(item.name) || item.modelId
+        if (!groups.has(key)) groups.set(key, [])
+        groups.get(key).push(item)
+      }
+      return [...groups.values()].filter(list => list.length > 1)
+    }
+    /** 渠道标签：统一用渠道显示名（CodeArts/Qwen/Trae…）区分来源（纯函数，供测试）。 */
+    const modelChannelTags = (list) => list.map(item => item.providerName || item.providerId || '')
+
+    /** 渠道列表（去掉 DeepSeek 账号；纯函数，供测试）。 */
+    const modelChannels = (list, tags) => list
+      .map((item, index) => ({ item, tag: tags[index] }))
+      .filter(entry => entry.item.providerId !== 'deepseek-account')
+
+    function applyModelMerge(ctx) {
+      if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return
+      let timer = 0
+      let panel = null
+      let hideTimer = 0
+
+      const closePanel = () => { if (panel) { panel.remove(); panel = null } }
+      const scheduleClose = () => {
+        if (hideTimer) return
+        hideTimer = setTimeout(() => { hideTimer = 0; closePanel() }, 180)
+      }
+
+      const openPanel = (repBtn, list, tags, base) => {
+        if (hideTimer) { clearTimeout(hideTimer); hideTimer = 0 }
+        // 渠道列表里去掉 DeepSeek 账号（deepseek-account），不展示也不可选。
+        const visible = modelChannels(list, tags)
+        if (visible.length === 0) { closePanel(); return }
+        const key = visible.map(entry => entry.item.providerId + '/' + entry.item.modelId + ':' + entry.tag).join('|')
+        if (panel && panel.dataset.uxmergeFor === key) return
+        closePanel()
+        const rect = repBtn.getBoundingClientRect()
+        const el = document.createElement('div')
+        el.dataset.uxmergePanel = ''
+        el.dataset.uxmergeFor = key
+        el.style.cssText = 'position:fixed;z-index:9999;display:flex;flex-direction:column;gap:2px;min-width:150px;max-width:280px;padding:4px;border-radius:10px;background:var(--dsw-alias-bg-layer-2,#fff);border:0.5px solid var(--dsw-alias-border-l2,rgba(0,0,0,.12));box-shadow:0 8px 24px rgba(0,0,0,.18);'
+        for (let i = 0; i < visible.length; i++) {
+          const item = visible[i].item
+          const tag = visible[i].tag
+          const selected = item.btn.getAttribute('aria-checked') === 'true'
+          const row = document.createElement('button')
+          row.type = 'button'
+          row.dataset.uxmergeChannel = tag
+          row.textContent = base + ' · ' + tag
+          row.title = item.name + ' (' + item.providerName + ')'
+          row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:6px 10px;border:none;border-radius:6px;background:transparent;color:var(--dsw-alias-label-primary,#1f2328);font:inherit;font-size:12px;line-height:18px;text-align:left;cursor:pointer;white-space:nowrap;'
+          if (selected) row.style.background = 'var(--dsw-alias-interactive-bg-hover, rgba(0,0,0,.06))'
+          // 面板挂在 body 上：阻止事件冒泡到 document，否则菜单的 closeOutside 会在点击前关掉菜单。
+          const keep = (event) => { event.preventDefault(); event.stopPropagation() }
+          row.addEventListener('pointerdown', keep)
+          row.addEventListener('mousedown', keep)
+          row.addEventListener('mouseenter', () => { row.style.background = 'var(--dsw-alias-interactive-bg-hover, rgba(0,0,0,.08))' })
+          row.addEventListener('mouseleave', () => { row.style.background = selected ? 'var(--dsw-alias-interactive-bg-hover, rgba(0,0,0,.06))' : 'transparent' })
+          row.addEventListener('click', (event) => { event.preventDefault(); event.stopPropagation(); closePanel(); item.btn.click() })
+          el.appendChild(row)
+        }
+        document.body.appendChild(el)
+        const pr = el.getBoundingClientRect()
+        let left = rect.right + 6
+        if (left + pr.width > window.innerWidth - 8) left = Math.max(8, rect.left - pr.width - 6)
+        let top = rect.top
+        if (top + pr.height > window.innerHeight - 8) top = Math.max(8, window.innerHeight - pr.height - 8)
+        el.style.left = left + 'px'
+        el.style.top = top + 'px'
+        el.addEventListener('pointerdown', (event) => event.stopPropagation())
+        el.addEventListener('mousedown', (event) => event.stopPropagation())
+        el.addEventListener('mouseenter', () => { if (hideTimer) { clearTimeout(hideTimer); hideTimer = 0 } })
+        el.addEventListener('mouseleave', scheduleClose)
+        panel = el
+      }
+
+      /** 最近一次菜单扫描得到的合并信息（菜单关闭后仍用于更新触发器）。 */
+      let lastMerge = []
+      const applyTrigger = () => {
+        try {
+          const triggerBtn = document.querySelector('button[aria-label^="选择模型"]')
+          const triggerHolder = triggerBtn?.querySelector('[data-model-id]')
+          if (!triggerHolder) return
+          const tProvider = triggerHolder.getAttribute('data-provider-id') || ''
+          const tModel = triggerHolder.getAttribute('data-model-id') || ''
+          const hit = lastMerge.find(info => info.providerId === tProvider && info.modelId === tModel && info.merged)
+          const parent = triggerHolder.parentElement
+          let tLabel = parent?.querySelector('[data-uxmerge-trigger]')
+          if (hit && parent) {
+            if (!tLabel) {
+              tLabel = document.createElement('span')
+              tLabel.dataset.uxmergeTrigger = ''
+              tLabel.style.cssText = 'display:inline-flex;align-items:center;gap:4px;min-width:0;overflow:hidden;white-space:nowrap;'
+              const nameSpan = document.createElement('span')
+              nameSpan.textContent = hit.merged.base
+              nameSpan.style.cssText = 'overflow:hidden;text-overflow:ellipsis;'
+              const tag = document.createElement('span')
+              tag.textContent = hit.merged.tag
+              tag.style.cssText = 'flex:none;padding:0 5px;border-radius:6px;background:var(--dsw-alias-interactive-bg-hover, rgba(0,0,0,.06));color:var(--dsw-alias-label-tertiary,#8a8f98);font-size:11px;line-height:16px;'
+              tLabel.append(nameSpan, tag)
+              triggerHolder.style.display = 'none'
+              parent.appendChild(tLabel)
+            } else {
+              const spans = tLabel.children
+              if (spans[0] && spans[0].textContent !== hit.merged.base) spans[0].textContent = hit.merged.base
+              if (spans[1] && spans[1].textContent !== hit.merged.tag) spans[1].textContent = hit.merged.tag
+            }
+          } else if (tLabel) {
+            tLabel.remove()
+            if (triggerHolder.style.display === 'none') triggerHolder.style.display = ''
+          }
+        } catch { /* 触发器合并失败不影响菜单 */ }
+      }
+
+      const sync = () => {
+        try {
+          const menu = document.querySelector('[data-model-menu]')
+          if (!menu) { closePanel(); applyTrigger(); return }
+          const rows = [...menu.querySelectorAll('button[role="menuitemradio"]')].filter(btn => btn.querySelector('[data-model-id]'))
+          const infos = rows.map(btn => {
+            const holder = btn.querySelector('[data-model-id]')
+            const group = btn.closest('[data-menu-group]')
+            const heading = group?.querySelector('[data-menu-group-heading]')?.textContent?.trim() || ''
+            return {
+              btn, holder,
+              providerId: holder.getAttribute('data-provider-id') || '',
+              modelId: holder.getAttribute('data-model-id') || '',
+              name: (holder.textContent || '').trim(),
+              providerName: heading || holder.getAttribute('data-provider-id') || '',
+              merged: null,
+            }
+          })
+          for (const list of groupModels(infos)) {
+            const tags = modelChannelTags(list)
+            const selected = list.find(item => item.btn.getAttribute('aria-checked') === 'true')
+            const rep = selected || list[0]
+            const base = modelBaseName(list[0].name) || list[0].name
+            for (let i = 0; i < list.length; i++) list[i].merged = { rep, base, tag: tags[i], list, tags }
+          }
+          if (infos.length > 0) lastMerge = infos
+          for (const info of infos) {
+            const m = info.merged
+            const isRep = Boolean(m) && m.rep === info
+            const wantHide = Boolean(m) && !isRep
+            const curHide = info.btn.style.display === 'none'
+            if (wantHide !== curHide) info.btn.style.display = wantHide ? 'none' : ''
+            const existing = info.btn.querySelector('[data-uxmerge-label]')
+            if (isRep) {
+              if (!existing) {
+                const label = document.createElement('span')
+                label.dataset.uxmergeLabel = ''
+                label.style.cssText = 'display:inline-flex;align-items:center;gap:4px;min-width:0;overflow:hidden;white-space:nowrap;'
+                const nameSpan = document.createElement('span')
+                nameSpan.textContent = m.base
+                nameSpan.style.cssText = 'overflow:hidden;text-overflow:ellipsis;'
+                const caret = document.createElement('span')
+                caret.textContent = '▾'
+                caret.style.cssText = 'flex:none;font-size:10px;color:var(--dsw-alias-label-tertiary,#8a8f98);'
+                // 一级菜单行只显示模型名称，不带渠道标签；渠道在悬停面板里选择。
+                label.append(nameSpan, caret)
+                info.holder.style.display = 'none'
+                info.holder.parentElement.appendChild(label)
+              } else {
+                const spans = existing.children
+                if (spans[0] && spans[0].textContent !== m.base) spans[0].textContent = m.base
+              }
+              info.btn.onmouseenter = () => openPanel(info.btn, m.list, m.tags, m.base)
+              info.btn.onmouseleave = scheduleClose
+            } else {
+              if (existing) existing.remove()
+              if (info.holder.style.display === 'none') info.holder.style.display = ''
+              if (info.btn.onmouseenter) { info.btn.onmouseenter = null; info.btn.onmouseleave = null }
+            }
+          }
+          for (const group of menu.querySelectorAll('[data-menu-group]')) {
+            const buttons = [...group.querySelectorAll('button[role="menuitemradio"]')].filter(b => b.querySelector('[data-model-id]'))
+            const allHidden = buttons.length > 0 && buttons.every(b => b.style.display === 'none')
+            if (allHidden) { if (group.style.display !== 'none') group.style.display = 'none' }
+            else if (group.style.display === 'none') group.style.display = ''
+          }
+          applyTrigger()
+        } catch { /* 绝不因合并破坏模型菜单 */ }
+      }
+
+      const schedule = () => {
+        if (timer) return
+        timer = setTimeout(() => { timer = 0; sync() }, 60)
+      }
+
+      const observer = new MutationObserver(() => schedule())
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['aria-checked', 'class', 'style'] })
+      schedule()
+      ctx.effect(() => () => { observer.disconnect(); if (timer) clearTimeout(timer); if (hideTimer) clearTimeout(hideTimer); closePanel() }, 'dsh-ux-boost: model merge observer')
+    }
+
     function apply(ctx) {
       applyPins(ctx)
       try { applySessionDelete(ctx) } catch (error) { console.error('[dsh-ux-boost] session delete UI failed to register:', error) }
       try { applySettingsFold(ctx) } catch (error) { console.error('[dsh-ux-boost] settings fold failed to register:', error) }
+      try { applyModelMerge(ctx) } catch (error) { console.error('[dsh-ux-boost] model merge failed to register:', error) }
     }
 
-    return { name: 'dsh-ux-boost', inject: ['slots', 'locale', 'connection'], apply, __test__: { loadFold, foldedIdsFor, byName } }
+    return { name: 'dsh-ux-boost', inject: ['slots', 'locale', 'connection'], apply, __test__: { loadFold, foldedIdsFor, byName, modelCleanName, modelBaseName, modelGroupKey, modelSuffix, groupModels, modelChannelTags, modelChannels } }
   },
 })

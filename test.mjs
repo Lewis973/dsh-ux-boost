@@ -401,7 +401,7 @@ test('client registers the UX Boost settings page without constraints editor', a
   assert.equal(section.entry.order, 900)
   const rendered = section.component({ t: (k, p) => k + (p ? String(p.n ?? '') : '') })
   const json = JSON.stringify(rendered)
-  for (const key of ['features', 'enabled', 'expanded', 'choose']) assert.ok(json.includes(key), key)
+  for (const key of ['features', 'usageTitle', 'usageConstraints', 'usagePins', 'usageDelete', 'usageFold', 'enabled', 'expanded', 'choose']) assert.ok(json.includes(key), key)
   assert.equal(json.includes('constraintsTitle'), false)
   assert.equal(json.includes('textarea'), false)
   assert.equal(rendered.children.filter(c => c && c.type === 'p').length, 0)
@@ -414,6 +414,44 @@ test('host entry no longer registers a constraints route', async () => {
   const source = readFileSync(new URL('./index.js', import.meta.url), 'utf8')
   assert.equal(/\/api\/dsh-ux-boost\/constraints/.test(source), false)
   assert.equal(/handleConstraints/.test(source), false)
+})
+
+test('model merge helpers normalize names, group similar models, and tag channels', async () => {
+  const client = await loadClient(makeServer({ initialized: true, pinnedPanelIds: [] }), {})
+  const m = client.__test__
+  // 清理价格/促销修饰
+  assert.equal(m.modelCleanName('DeepSeek-V4.1-Flash · x0.06闲时 5 折'), 'DeepSeek-V4.1-Flash')
+  assert.equal(m.modelCleanName('Deepseek-V4.1-Flash · x0.00限时免费'), 'Deepseek-V4.1-Flash')
+  assert.equal(m.modelCleanName('DeepSeek-V4.1-Flash · x0.11夜间折扣'), 'DeepSeek-V4.1-Flash')
+  // 基名去掉末尾数字后缀
+  assert.equal(m.modelBaseName('deepseek-v4.1-flash-1214'), 'deepseek-v4.1-flash')
+  assert.equal(m.modelBaseName('DeepSeek-V4.1-Flash1214'), 'DeepSeek-V4.1-Flash')
+  assert.equal(m.modelBaseName('v4.1f1017'), 'v4.1f')
+  assert.equal(m.modelSuffix('v4.1f1017'), '1017')
+  assert.equal(m.modelSuffix('DeepSeek-V4.1-Flash1214'), '1214')
+  assert.equal(m.modelSuffix('plain-name'), '')
+  assert.equal(m.modelGroupKey('deepseek-v4.1-flash-1214'), m.modelGroupKey('DeepSeek-V4.1-Flash · x0.06'))
+  const list = [
+    { providerId: 'deepseek-account', providerName: 'DeepSeek 账号', modelId: 'deepseek-flash', name: 'DeepSeek-V4.1-Flash1214' },
+    { providerId: 'qwen', providerName: 'Qwen', modelId: 'deepseek-v4.1-flash-1214', name: 'deepseek-v4.1-flash-1214' },
+    { providerId: 'workbuddy', providerName: 'WorkBuddy', modelId: 'deepseek-v4.1-flash', name: 'DeepSeek-V4.1-Flash · x0.11夜间折扣' },
+  ]
+  const groups = m.groupModels(list)
+  assert.equal(groups.length, 1)
+  assert.equal(groups[0].length, 3)
+  // 渠道标签统一用渠道显示名（CodeArts 等），不再用数字后缀
+  const tags = m.modelChannelTags(groups[0])
+  assert.equal(tags.join(','), 'DeepSeek 账号,Qwen,WorkBuddy')
+  const named = m.modelChannelTags([
+    { providerId: 'dsh-codearts', providerName: 'CodeArts', modelId: 'm-1017', name: 'v4.1f1017' },
+    { providerId: 'qwen', providerName: 'Qwen', modelId: 'm-1214', name: 'v4.1f1214' },
+  ])
+  assert.equal(named.join(','), 'CodeArts,Qwen')
+  // 渠道面板过滤掉 deepseek-account
+  const shown = m.modelChannels(groups[0], tags)
+  assert.equal(shown.map(entry => entry.tag).join(','), 'Qwen,WorkBuddy')
+  assert.equal(shown.every(entry => entry.item.providerId !== 'deepseek-account'), true)
+  assert.equal(m.groupModels([{ providerId: 'a', modelId: 'm', name: 'unique-model' }]).length, 0)
 })
 
 test.after(() => rmSync(dir, { recursive: true, force: true }))

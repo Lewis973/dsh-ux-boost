@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "UX Boost",
-    "description": "Global constraints reminder (auto-skips when DSH already injects AGENTS.md), sidebar pin management, permanent session deletion, and selectable settings-page folding. Requires the AnySearch plugin (@anysearch/anysearch-dsh) to be installed first."
+    "description": "Global constraints reminder (auto-skips when DSH already injects AGENTS.md), sidebar pin management, permanent session deletion, selectable settings-page folding, and model channel merge (same-name models merged into one row showing only the model name; hover opens a channel picker labeled with channel display names such as CodeArts, without the DeepSeek account entry). Requires the AnySearch plugin (@anysearch/anysearch-dsh) to be installed first."
   }
 }
