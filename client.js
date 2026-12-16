@@ -477,6 +477,11 @@ window.__ModuleLoader__.load({
         nav: '体验优化',
         title: '体验优化',
         features: '全局约束提醒 · 侧栏置顶管理 · 会话永久删除 · 设置页折叠',
+        usageTitle: '功能与入口',
+        usageConstraints: '全局约束提醒：每条消息自动附上 ~/.dsh/AGENTS.md；DSH 已内置注入时自动跳过。',
+        usagePins: '侧栏置顶管理：左侧栏“更多”菜单里固定或取消入口，重启后保持。',
+        usageDelete: '会话永久删除：左侧栏会话行右侧“…”→“删除会话”，确认后永久删除。',
+        usageFold: '设置页折叠：在本页勾选要折叠的设置项，收进侧栏底部“折叠项”。',
         foldTitle: '设置页折叠',
         enabled: '启用折叠',
         enabledDesc: '关闭后设置侧栏恢复原生平铺。',
@@ -490,6 +495,11 @@ window.__ModuleLoader__.load({
         nav: 'UX Boost',
         title: 'UX Boost',
         features: 'Global constraints reminder · Sidebar pin management · Permanent session delete · Settings folding',
+        usageTitle: 'Features and entry points',
+        usageConstraints: 'Global constraints reminder: every message appends ~/.dsh/AGENTS.md; skipped automatically when DSH already injects it.',
+        usagePins: 'Sidebar pin management: pin or unpin entries from the sidebar “More” menu; kept across restarts.',
+        usageDelete: 'Permanent session delete: sidebar session row “…” → “Delete session”, then confirm to delete for good.',
+        usageFold: 'Settings folding: tick entries here to fold them into the “Folded” group at the bottom of the sidebar.',
         foldTitle: 'Settings page folding',
         enabled: 'Enable folding',
         enabledDesc: 'Turn off to restore the native flat settings navigation.',
@@ -593,6 +603,7 @@ window.__ModuleLoader__.load({
       const TITLE_STYLE = { fontSize: 13, lineHeight: '20px', fontWeight: 500, color: 'var(--dsw-alias-label-primary)' }
       const DESC_STYLE = { fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-tertiary, #8a8f98)' }
       const H3_STYLE = { margin: '18px 0 2px', fontSize: 13, lineHeight: '22px', fontWeight: 500, color: 'var(--dsw-alias-label-primary)' }
+      const GUIDE_STYLE = { fontSize: 12, lineHeight: '20px', padding: '3px 0', color: 'var(--dsw-alias-label-secondary, #5b6470)' }
 
       function SettingsPage(props) {
         const t = props.t || ((key) => key)
@@ -615,6 +626,8 @@ window.__ModuleLoader__.load({
         return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', width: '100%', gap: 0 } },
           React.createElement('h2', { style: { margin: '0 0 4px', fontSize: 18, lineHeight: '28px', fontWeight: 500, color: 'var(--dsw-alias-label-primary)' } }, t('title')),
           React.createElement('div', { style: { fontSize: 12, lineHeight: '18px', marginBottom: 8, color: 'var(--dsw-alias-label-tertiary, #8a8f98)' } }, t('features')),
+          React.createElement('h3', { style: H3_STYLE }, t('usageTitle')),
+          ...['usageConstraints', 'usagePins', 'usageDelete', 'usageFold'].map((key) => React.createElement('div', { key, style: GUIDE_STYLE }, t(key))),
           React.createElement('h3', { style: H3_STYLE }, t('foldTitle')),
           React.createElement('div', { style: ROW_STYLE },
             React.createElement('div', { style: TEXT_STYLE },
