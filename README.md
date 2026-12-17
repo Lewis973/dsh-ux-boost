@@ -76,3 +76,8 @@
 适配点（相对上游 0.2.x 版本）：提示词获取工具 schema 改用 rc.2 的 `systemPrompt.section` text(context) → `context.toolStep.declarations` + `projectToolSchema`（rc.2 已无 `ctx.tools.schemas()`）；其余 hook 签名保持一致。RSI 的 Python 侧也已并入（`harnessmm/python/dsh_harnessmm_rsi`、`harnessmm/vendor/harnessmm` 的最小子集、`harnessmm/corpora/synthetic-python-v1.json`）：`python -m dsh_harnessmm_rsi doctor` 通过，5 个锁定文件哈希与 upstream-lock 一致。真正运行 `harnessmm_improve` 训练还需要独立的 `harnessmm-training` SDK profile 与 DSH SDK 源码，当前 profile 未配置；`harnessmm_status`/`harnessmm_cancel` 始终可用。
 
 许可：`harnessmm/LICENSE`（Apache-2.0），`harnessmm/vendor/` 来自上游原样文件。
+
+
+## 更新记录
+
+- **1.2.1**：修复「打开设置时默认打开」失效：拨动折叠开关/展开折叠组不再清空已选默认项；每次重新打开设置都按当前对话框重新定位，分区未就绪时等待、点完校验 `aria-current` 并有限重试。

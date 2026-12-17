@@ -476,6 +476,19 @@ window.__ModuleLoader__.load({
     /** 显示名排序（忽略大小写），同名的按 id。 */
     const byName = (a, b) => String(a.label || a.id || '').localeCompare(String(b.label || b.id || ''), 'zh-Hans-CN') || String(a.id).localeCompare(String(b.id))
 
+    /** 折叠设置的部分更新：调用方没传 defaultSection 时沿用旧值（修“拨开关就把默认打开项清空”）。 */
+    const mergeFoldPatch = (prev, patch) => {
+      const p = prev || {}
+      const next = patch || {}
+      const keepDefault = next.defaultSection !== undefined ? next.defaultSection : p.defaultSection
+      return {
+        enabled: next.enabled !== false,
+        expanded: next.expanded === true,
+        folded: Array.isArray(next.folded) ? [...new Set(next.folded.filter(id => typeof id === 'string'))] : null,
+        defaultSection: typeof keepDefault === 'string' && keepDefault ? keepDefault : null,
+      }
+    }
+
     /** 需要折叠的条目：用户已保存选择时用保存值（仅保留当前存在的 id）；否则默认第三方插件 + 体验优化自己。 */
     const foldedIdsFor = (state, entries) => {
       const existing = new Set(entries.map(entry => entry.id))
@@ -533,12 +546,7 @@ window.__ModuleLoader__.load({
 
       const store = { state: loadFold(), listeners: new Set() }
       const commit = (next) => {
-        store.state = {
-          enabled: next.enabled !== false,
-          expanded: next.expanded === true,
-          folded: Array.isArray(next.folded) ? [...new Set(next.folded.filter(id => typeof id === 'string'))] : null,
-          defaultSection: typeof next.defaultSection === 'string' && next.defaultSection ? next.defaultSection : null,
-        }
+        store.state = mergeFoldPatch(store.state, next)
         try { window.localStorage.setItem(FOLD_KEY, JSON.stringify(store.state)) } catch { /* 忽略存储不可用 */ }
         for (const listener of [...store.listeners]) listener()
         schedule()
@@ -563,29 +571,73 @@ window.__ModuleLoader__.load({
       const foldedIdsOf = (state, rowEntries) => foldedIdsFor(state, rowEntries)
 
       const HEAD_CSS = 'display:flex;align-items:center;gap:8px;box-sizing:border-box;width:100%;height:36px;padding:6px 14px;border:none;border-radius:0;background:transparent;color:var(--dsw-alias-label-tertiary,#8a8f98);font:inherit;font-size:12px;line-height:18px;text-align:left;cursor:pointer;user-select:none;'
-      let navWasOpen = false
+      // 默认打开：按“设置对话框 DOM 身份”判断每一次新的打开（不靠关闭瞬间的 mutation 报点）。
+      // 打开瞬间分区/导航可能尚未对齐（动态注册）；等对齐后再判断，届时若已有非首项 active 说明是显式 openSection(id)，尊重它。
+      // 点击后校验 aria-current 是否到目标；没到就有限次重试，成功或用户手动改选后收手。
+      // 默认打开：每个设置对话框 DOM 只处理一次，状态机 phase: idle → pending → done。
+      // - 新对话框先看面板 activeId：显式 actions.openSection(id)（含打开首项）直接 done，不覆盖。
+      // - 分区/导航数量未对齐时等待（不放弃）；对齐后若已在目标项则 done。
+      // - 点击目标后校验 aria-current；没到就有限次重试（≤6）；用户手动切到别的页立即 done，不再拉回。
+      let seenDialog = null
+      let defaultAttempt = null // { dialog, phase: 'idle' | 'pending' | 'done', wantedId, tries }
+      const activeCellIndex = (cells) => cells.findIndex(cell => cell.getAttribute('aria-current') === 'true')
+      // 显式打开会把面板的 activeId 设成具体 id；普通 open() 时是 undefined。
+      const explicitActiveIdOf = (list) => {
+        try {
+          const key = Object.keys(list).find(name => name.startsWith('__reactFiber$'))
+          if (!key) return null
+          let fiber = list[key]
+          for (let depth = 0; fiber && depth < 40; depth++) {
+            const props = fiber.memoizedProps
+            if (props && typeof props === 'object' && 'activeId' in props && 'rows' in props) {
+              return typeof props.activeId === 'string' && props.activeId ? props.activeId : null
+            }
+            fiber = fiber.return
+          }
+        } catch { /* 宿主结构变化时退回按 aria-current 判断 */ }
+        return null
+      }
+      const applyDefaultSection = (list, dialog) => {
+        const rowEntries = entries()
+        const cells = listCells(list)
+        if (!defaultAttempt || defaultAttempt.dialog !== dialog) {
+          seenDialog = dialog
+          defaultAttempt = { dialog, phase: 'idle', wantedId: null, tries: 0 }
+          if (explicitActiveIdOf(list)) defaultAttempt.phase = 'done'
+        }
+        const state = defaultAttempt
+        if (state.phase === 'done') return
+        if (cells.length !== rowEntries.length) return // 还没对齐：等下一轮
+        const activeIdx = activeCellIndex(cells)
+        const idxOf = (id) => rowEntries.findIndex(entry => entry.id === id)
+        if (state.phase === 'idle') {
+          const wanted = store.state.defaultSection
+          if (!wanted) { state.phase = 'done'; return }
+          const wantedIdx = idxOf(wanted)
+          if (wantedIdx < 0) return // 该分区可能稍后才注册上来
+          if (activeIdx === wantedIdx) { state.phase = 'done'; return }
+          if (activeIdx > 0) { state.phase = 'done'; return } // 非首项已 active：显式打开的页面，尊重它
+          state.wantedId = wanted
+          state.phase = 'pending'
+        }
+        const wantedIdx = idxOf(state.wantedId)
+        if (wantedIdx < 0) { state.phase = 'done'; return }
+        if (activeIdx === wantedIdx) { state.phase = 'done'; return } // 已到目标
+        if (state.tries > 0 && activeIdx > 0) { state.phase = 'done'; return } // 用户手动切到别的页（含首项）
+        if (state.tries >= 6) { state.phase = 'done'; return }
+        state.tries += 1
+        cells[wantedIdx].click()
+        schedule()
+      }
       const sync = () => {
         try {
           const list = findNav()
-          if (!list) { navWasOpen = false; return }
+          if (!list) return
           const rowEntries = entries()
           const cells = listCells(list)
+          try { applyDefaultSection(list, list.closest('[role="dialog"]')) } catch { /* 默认定位失败不影响折叠 */ }
           // 数量对不上时宁可不动，避免把入口认错位置。
           if (cells.length !== rowEntries.length) return
-          // 仅在某次设置对话框刚打开时，跳转到用户选的默认项；之后不干预手动切换。
-          if (!navWasOpen) {
-            navWasOpen = true
-            try {
-              const wanted = store.state.defaultSection
-              if (wanted) {
-                const wantedIdx = rowEntries.findIndex(entry => entry.id === wanted)
-                if (wantedIdx >= 0) {
-                  const activeCell = cells.findIndex(cell => cell.getAttribute('aria-current') === 'true')
-                  if (activeCell !== wantedIdx) cells[wantedIdx].click()
-                }
-              }
-            } catch { /* 默认定位失败不影响折叠 */ }
-          }
           const foldSet = new Set(foldedIdsOf(store.state, rowEntries))
           const foldedIdx = []
           for (let i = 0; i < rowEntries.length; i++) if (foldSet.has(rowEntries[i].id)) foldedIdx.push(i)
@@ -615,7 +667,7 @@ window.__ModuleLoader__.load({
             head.setAttribute('aria-expanded', 'false')
             head.addEventListener('click', () => {
               const latest = loadFold()
-              commit({ enabled: latest.enabled, expanded: !latest.expanded, folded: latest.folded })
+              commit({ enabled: latest.enabled, expanded: !latest.expanded, folded: latest.folded, defaultSection: latest.defaultSection })
             })
           }
           if (head.parentElement !== list) list.appendChild(head)
@@ -971,6 +1023,6 @@ window.__ModuleLoader__.load({
       try { applyModelMerge(ctx) } catch (error) { console.error('[dsh-ux-boost] model merge failed to register:', error) }
     }
 
-    return { name: 'dsh-ux-boost', inject: ['slots', 'locale', 'connection'], apply, __test__: { loadFold, foldedIdsFor, byName, modelCleanName, modelBaseName, modelGroupKey, modelSuffix, groupModels, modelChannelTags, modelChannels } }
+    return { name: 'dsh-ux-boost', inject: ['slots', 'locale', 'connection'], apply, __test__: { loadFold, foldedIdsFor, mergeFoldPatch, byName, modelCleanName, modelBaseName, modelGroupKey, modelSuffix, groupModels, modelChannelTags, modelChannels } }
   },
 })

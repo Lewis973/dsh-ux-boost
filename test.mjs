@@ -390,6 +390,24 @@ test('settings fold defaults follow installed plugins and sort by name', async (
   assert.deepEqual([...loaded.folded], ['models'])
 })
 
+test('settings fold patches keep the chosen default-open section', async () => {
+  const client = await loadClient(makeServer({ initialized: true, pinnedPanelIds: [] }), {})
+  const fold = client.__test__
+  const base = { enabled: true, expanded: false, folded: ['ux-boost'], defaultSection: 'models' }
+  // 拨动“启用折叠”开关：调用方没传 defaultSection，不能把已选默认项清掉
+  const toggled = fold.mergeFoldPatch(base, { enabled: false, expanded: false, folded: null })
+  assert.equal(toggled.enabled, false)
+  assert.equal(toggled.defaultSection, 'models')
+  // 展开/折叠、勾选折叠项也一样保留
+  assert.equal(fold.mergeFoldPatch(base, { enabled: true, expanded: true, folded: base.folded }).defaultSection, 'models')
+  assert.equal(fold.mergeFoldPatch(base, { enabled: true, expanded: false, folded: ['models'] }).defaultSection, 'models')
+  // 设置页里改默认项：显式传入才覆盖；清空选择变成 null
+  assert.equal(fold.mergeFoldPatch(base, { ...base, defaultSection: 'general' }).defaultSection, 'general')
+  assert.equal(fold.mergeFoldPatch(base, { ...base, defaultSection: null }).defaultSection, null)
+  assert.equal(fold.mergeFoldPatch(base, { ...base, defaultSection: '' }).defaultSection, null)
+  // 旧数据没有 defaultSection 时不出错
+  assert.equal(fold.mergeFoldPatch(undefined, { enabled: true, expanded: true, folded: null }).defaultSection, null)
+})
 test('client registers the UX Boost settings page without constraints editor', async () => {
   const server = makeServer({ initialized: true, pinnedPanelIds: [] })
   const client = await loadClient(server, {})
