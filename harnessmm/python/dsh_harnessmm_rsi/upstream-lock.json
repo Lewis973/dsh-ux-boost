@@ -1,0 +1,10 @@
+{
+  "revision": "f8c95a8558ec998bf8d31376e783cbea6b9d48c2",
+  "files": {
+    "harnessmm/harness/codex_chisel.py": "064216f5f887ea06a61efb998596cda729112f16a01567de4b49bb252098ba5b",
+    "harnessmm/harness/industrial_efficiency_rsi.py": "21401ad75af310cc66259fc5bcefff8eb55e91bc65ec3747e709b373eddb8c4a",
+    "harnessmm/harness/benchmark_partition.py": "824919edd978394f28fad31af8befd5a745ee67ad0c4ccc3d7d916f1abda3db6",
+    "harnessmm/learning/residual_meta_harness.py": "a8a8553c3cd2b6e4a0274a2987a6b2cfbbece2c334ac147a38b1b7d81ceea328",
+    "harnessmm/learning/residual_meta_training.py": "9c9c0247a616174101e1578d25f9c126985bc280b18f98b9bba5dd4b8924d832"
+  }
+}

@@ -296,7 +296,13 @@ window.__ModuleLoader__.load({
         icon: React.createElement(Primitives.IconTrashOutlineRegular, { size: 14 }),
         danger: true,
         separatorBefore: true,
-        onSelect: () => {
+        onSelect: (event) => {
+          try {
+            const rect = event?.currentTarget?.getBoundingClientRect?.()
+            if (rect && (rect.width || rect.height)) { deleteAnchor.x = rect.left; deleteAnchor.y = rect.bottom }
+            else if (event?.clientX != null) { deleteAnchor.x = event.clientX; deleteAnchor.y = event.clientY }
+            else if (typeof window !== 'undefined') { deleteAnchor.x = Math.round(window.innerWidth / 2 - 134); deleteAnchor.y = 120 }
+          } catch { /* 锚点失败就用默认位置 */ }
           setMenuOpen(false)
           requestSessionDelete({ sessionId, displayTitle })
         },
@@ -313,13 +319,15 @@ window.__ModuleLoader__.load({
       return t(`activity.${entry.kind}.${plural}`, { n, names })
     }
 
-    /** The confirmation dialog; mounted per request so its state dies with the request. */
+    /** The lightweight confirmation card: a small popover near the session row. */
+    const deleteAnchor = { x: 0, y: 0 }
     function DeleteSessionForm(props) {
       const { request, describeSession, deleteSession, onSettle, t } = props
       const [details, setDetails] = React.useState(null)
       const [loadError, setLoadError] = React.useState(null)
       const [deleting, setDeleting] = React.useState(false)
       const [error, setError] = React.useState(null)
+      const cardRef = React.useRef(null)
       React.useEffect(() => {
         let live = true
         describeSession(request.sessionId).then((described) => {
@@ -329,6 +337,13 @@ window.__ModuleLoader__.load({
         })
         return () => { live = false }
       }, [request.sessionId])
+      React.useEffect(() => {
+        const onKey = (event) => { if (event.key === 'Escape') { event.stopPropagation(); if (!deleting) onSettle() } }
+        const onDown = (event) => { if (cardRef.current && !cardRef.current.contains(event.target)) onSettle() }
+        document.addEventListener('keydown', onKey, true)
+        document.addEventListener('pointerdown', onDown, true)
+        return () => { document.removeEventListener('keydown', onKey, true); document.removeEventListener('pointerdown', onDown, true) }
+      }, [deleting])
       const close = () => { if (!deleting) onSettle() }
       const confirm = () => {
         if (deleting) return
@@ -343,43 +358,39 @@ window.__ModuleLoader__.load({
       const reminders = active
         .filter(entry => entry.kind === 'schedule')
         .reduce((sum, entry) => sum + entry.items.length, 0)
-      const notes = []
-      if (details?.live) notes.push(t('dialog.live'))
-      notes.push(t('dialog.stop'))
-      if (reminders > 0) notes.push(t('dialog.reminders', { n: reminders }))
+      const metaBits = []
+      if (details?.live) metaBits.push(t('dialog.live'))
+      if (reminders > 0) metaBits.push(t('dialog.reminders', { n: reminders }))
 
-      const footer = React.createElement(React.Fragment, null,
-        React.createElement(Primitives.Button, { variant: 'outline', disabled: deleting, onClick: close, key: 'cancel' }, t('cancel')),
-        React.createElement(Primitives.Button, { variant: 'outline', disabled: deleting, onClick: confirm, key: 'confirm' }, deleting ? t('pending') : t('confirm')),
+      const width = 268
+      let left = deleteAnchor.x + 8
+      let top = deleteAnchor.y + 8
+      if (typeof window !== 'undefined') {
+        if (left + width > window.innerWidth - 8) left = Math.max(8, window.innerWidth - width - 8)
+        if (top + 140 > window.innerHeight - 8) top = Math.max(8, deleteAnchor.y - 132)
+      }
+      const smallButton = (label, onClick, color) => React.createElement('button', {
+        type: 'button', disabled: deleting, onClick,
+        style: { padding: '4px 10px', borderRadius: 6, border: '0.5px solid var(--dsw-alias-border-l2, rgba(0,0,0,.12))', background: 'transparent', color: color || 'var(--dsw-alias-label-primary, #1f2328)', fontSize: 12, lineHeight: '18px', cursor: 'pointer' },
+      }, label)
+
+      return React.createElement('div', {
+        ref: cardRef,
+        role: 'dialog', 'aria-modal': 'false', 'aria-label': t('dialog.title'),
+        'data-uxboost-delete-card': '',
+        onClick: (event) => event.stopPropagation(),
+        style: { position: 'fixed', zIndex: 2147483, left: left + 'px', top: top + 'px', width: width + 'px', boxSizing: 'border-box', padding: '10px 12px', borderRadius: 12, background: 'var(--dsw-alias-bg-layer-2, #fff)', color: 'var(--dsw-alias-label-primary, #1f2328)', border: '0.5px solid var(--dsw-alias-border-l2, rgba(0,0,0,.12))', boxShadow: '0 8px 24px rgba(0,0,0,.18)', font: '12px/1.45 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif' },
+      },
+        React.createElement('div', { style: { fontSize: 13, fontWeight: 500, marginBottom: 4 } }, t('dialog.title')),
+        React.createElement('div', { style: { color: 'var(--dsw-alias-label-tertiary, #8a8f98)', fontSize: 12, marginBottom: 6 } }, t('dialog.desc', { title: request.displayTitle })),
+        metaBits.length > 0 && React.createElement('div', { style: { color: 'var(--dsw-alias-label-tertiary, #8a8f98)', fontSize: 11, marginBottom: 6 } }, metaBits.join(' · ')),
+        details === null && loadError === null && React.createElement('div', { role: 'status', style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary, #8a8f98)' } }, t('dialog.loading')),
+        (error ?? loadError) !== null && React.createElement('div', { role: 'alert', style: { fontSize: 11, color: 'var(--dsw-alias-danger, #d93025)' } }, t('failed') + ': ' + (error ?? loadError)),
+        React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 6, marginTop: 8 } },
+          smallButton(t('cancel'), close),
+          smallButton(deleting ? t('pending') : t('confirm'), confirm, 'var(--dsw-alias-danger, #d93025)'),
+        ),
       )
-      const list = React.createElement('ul', { 'aria-label': t('activity.aria') },
-        ...notes.map((note, index) => React.createElement('li', { key: `note-${String(index)}` }, note)),
-        ...active.map((entry, index) => React.createElement('li', { key: `activity-${entry.kind}-${String(index)}` }, activityLine(entry, t))),
-      )
-      const children = [list]
-      if (details === null && loadError === null) {
-        children.push(React.createElement('div', { role: 'status', key: 'loading' }, t('dialog.loading')))
-      }
-      if (details?.sizeBytes !== null && details?.sizeBytes !== undefined) {
-        children.push(React.createElement('div', { key: 'size' }, t('dialog.size', { size: formatSize(details.sizeBytes) })))
-      }
-      if (deleting) {
-        children.push(React.createElement('div', { role: 'status', key: 'pending' }, t('pending')))
-      }
-      if ((error ?? loadError) !== null) {
-        children.push(React.createElement('div', { role: 'alert', key: 'error' },
-          React.createElement('strong', null, `${t('failed')}: `),
-          error ?? loadError,
-        ))
-      }
-      return React.createElement(Primitives.Modal, {
-        open: true,
-        onClose: close,
-        closeLabel: t('close'),
-        title: t('dialog.title'),
-        description: t('dialog.desc', { title: request.displayTitle }),
-        footer,
-      }, ...children)
     }
 
     /** The `shell.overlay` entry: nothing without a request, otherwise one dialog per request. */
@@ -448,10 +459,11 @@ window.__ModuleLoader__.load({
             enabled: v.enabled !== false,
             expanded: v.expanded === true,
             folded: Array.isArray(v.folded) ? v.folded.filter(id => typeof id === 'string') : null,
+            defaultSection: typeof v.defaultSection === 'string' && v.defaultSection ? v.defaultSection : null,
           }
         }
       } catch { /* 忽略脏数据 */ }
-      return { enabled: true, expanded: false, folded: null }
+      return { enabled: true, expanded: false, folded: null, defaultSection: null }
     }
 
     const sectionEntry = (entry) => ({
@@ -476,13 +488,13 @@ window.__ModuleLoader__.load({
       const zh = {
         nav: '体验优化',
         title: '体验优化',
-        features: '全局约束提醒 · 侧栏置顶管理 · 会话永久删除 · 设置页折叠 · 模型渠道合并',
+        features: '全局约束提醒 · 侧栏置顶管理 · 会话永久删除 · 设置页折叠 · 模型渠道合并 · HarnessMM 受守卫工具复用与自我改进',
         usageTitle: '功能与入口',
         usageConstraints: '全局约束提醒：每条消息自动附上 ~/.dsh/AGENTS.md；DSH 已内置注入时自动跳过。',
         usagePins: '侧栏置顶管理：左侧栏“更多”菜单里固定或取消入口，重启后保持。',
-        usageDelete: '会话永久删除：左侧栏会话行右侧“…”→“删除会话”，确认后永久删除。',
-        usageFold: '设置页折叠：在本页勾选要折叠的设置项，收进侧栏底部“折叠项”。',
-        usageModels: '模型渠道合并：模型菜单里同名模型合并一行，只显示模型名；悬停显示渠道（用渠道名，如 CodeArts；不显示 DeepSeek 账号）切换。',
+        usageDelete: '会话永久删除：左侧栏会话行右侧“…”→“删除会话”，出现贴近行的小确认卡片，确认后永久删除。',
+        usageFold: '设置页折叠：在本页勾选要折叠的设置项，收进侧栏底部“折叠项”；还可用“打开设置时默认打开”选择进入设置时首先显示哪一页。',
+        usageModels: '模型渠道合并：同名模型合并一行，模型名后显示渠道标签（如 CodeArts），不再显示模型上方的分组字样；悬停换渠道，不列 DeepSeek 账号。',
         foldTitle: '设置页折叠',
         enabled: '启用折叠',
         enabledDesc: '关闭后设置侧栏恢复原生平铺。',
@@ -491,17 +503,20 @@ window.__ModuleLoader__.load({
         choose: '选择要折叠的设置项',
         chooseDesc: '勾选的设置项会收进设置侧栏底部的折叠分组；当前打开的页面保持可见。',
         foldedCount: '折叠项（{n}）',
+        defaultOpen: '打开设置时默认打开',
+        defaultOpenDesc: '选中一项，打开设置时直接进入该页；不选则跟随原生默认（第一项）。',
+        defaultOpenNone: '跟随原生默认',
       }
       const en = {
         nav: 'UX Boost',
         title: 'UX Boost',
-        features: 'Global constraints reminder · Sidebar pin management · Permanent session delete · Settings folding · Model channel merge',
+        features: 'Global constraints reminder · Sidebar pin management · Permanent session delete · Settings folding · Model channel merge · HarnessMM guarded reuse and self-improvement',
         usageTitle: 'Features and entry points',
         usageConstraints: 'Global constraints reminder: every message appends ~/.dsh/AGENTS.md; skipped automatically when DSH already injects it.',
         usagePins: 'Sidebar pin management: pin or unpin entries from the sidebar “More” menu; kept across restarts.',
-        usageDelete: 'Permanent session delete: sidebar session row “…” → “Delete session”, then confirm to delete for good.',
-        usageFold: 'Settings folding: tick entries here to fold them into the “Folded” group at the bottom of the sidebar.',
-        usageModels: 'Model channel merge: same-name models merge into one row showing only the model name; hover shows channels labeled by display name (e.g. CodeArts, no DeepSeek account entry) to switch.',
+        usageDelete: 'Permanent session delete: sidebar session row “…” → “Delete session”, then a small card next to the row asks you to confirm before deleting for good.',
+        usageFold: 'Settings folding: tick entries here to fold them into the “Folded” group at the bottom of the sidebar; use “Open settings on” to choose the section shown first when settings opens.',
+        usageModels: 'Model channel merge: same-name models merge into one row; a channel tag (e.g. CodeArts) follows the model name and provider group headings are hidden; hover to switch channels, no DeepSeek account entry.',
         foldTitle: 'Settings page folding',
         enabled: 'Enable folding',
         enabledDesc: 'Turn off to restore the native flat settings navigation.',
@@ -510,6 +525,9 @@ window.__ModuleLoader__.load({
         choose: 'Choose settings to fold',
         chooseDesc: 'Checked entries move into the folded group at the bottom of the settings sidebar; the page you are viewing stays visible.',
         foldedCount: 'Folded ({n})',
+        defaultOpen: 'Open settings on',
+        defaultOpenDesc: 'Pick the section to show first when settings opens; leave as native default to use the first item.',
+        defaultOpenNone: 'Native default',
       }
       ctx.effect(() => ctx.locale.register(SETTINGS_NS, { zh, en }), 'dsh-ux-boost: settings dictionary')
 
@@ -519,6 +537,7 @@ window.__ModuleLoader__.load({
           enabled: next.enabled !== false,
           expanded: next.expanded === true,
           folded: Array.isArray(next.folded) ? [...new Set(next.folded.filter(id => typeof id === 'string'))] : null,
+          defaultSection: typeof next.defaultSection === 'string' && next.defaultSection ? next.defaultSection : null,
         }
         try { window.localStorage.setItem(FOLD_KEY, JSON.stringify(store.state)) } catch { /* 忽略存储不可用 */ }
         for (const listener of [...store.listeners]) listener()
@@ -544,14 +563,29 @@ window.__ModuleLoader__.load({
       const foldedIdsOf = (state, rowEntries) => foldedIdsFor(state, rowEntries)
 
       const HEAD_CSS = 'display:flex;align-items:center;gap:8px;box-sizing:border-box;width:100%;height:36px;padding:6px 14px;border:none;border-radius:0;background:transparent;color:var(--dsw-alias-label-tertiary,#8a8f98);font:inherit;font-size:12px;line-height:18px;text-align:left;cursor:pointer;user-select:none;'
+      let navWasOpen = false
       const sync = () => {
         try {
           const list = findNav()
-          if (!list) return
+          if (!list) { navWasOpen = false; return }
           const rowEntries = entries()
           const cells = listCells(list)
           // 数量对不上时宁可不动，避免把入口认错位置。
           if (cells.length !== rowEntries.length) return
+          // 仅在某次设置对话框刚打开时，跳转到用户选的默认项；之后不干预手动切换。
+          if (!navWasOpen) {
+            navWasOpen = true
+            try {
+              const wanted = store.state.defaultSection
+              if (wanted) {
+                const wantedIdx = rowEntries.findIndex(entry => entry.id === wanted)
+                if (wantedIdx >= 0) {
+                  const activeCell = cells.findIndex(cell => cell.getAttribute('aria-current') === 'true')
+                  if (activeCell !== wantedIdx) cells[wantedIdx].click()
+                }
+              }
+            } catch { /* 默认定位失败不影响折叠 */ }
+          }
           const foldSet = new Set(foldedIdsOf(store.state, rowEntries))
           const foldedIdx = []
           for (let i = 0; i < rowEntries.length; i++) if (foldSet.has(rowEntries[i].id)) foldedIdx.push(i)
@@ -644,6 +678,22 @@ window.__ModuleLoader__.load({
               React.createElement('div', { style: DESC_STYLE }, t('expandedDesc')),
             ),
             makeSwitch(current.expanded, (next) => commit({ enabled: current.enabled, expanded: next, folded: current.folded }), t('expanded'), !current.enabled),
+          ),
+          React.createElement('div', { style: ROW_STYLE },
+            React.createElement('div', { style: TEXT_STYLE },
+              React.createElement('div', { style: TITLE_STYLE }, t('defaultOpen')),
+              React.createElement('div', { style: DESC_STYLE }, t('defaultOpenDesc')),
+            ),
+            React.createElement('select', {
+              'aria-label': t('defaultOpen'),
+              value: current.defaultSection || '',
+              disabled: !current.enabled,
+              onChange: (event) => commit({ enabled: current.enabled, expanded: current.expanded, folded: current.folded, defaultSection: event.target.value || null }),
+              style: { minWidth: 180, padding: '4px 8px', borderRadius: 8, border: '0.5px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2, #fff)', color: 'var(--dsw-alias-label-primary)', fontSize: 13 },
+            },
+              React.createElement('option', { value: '' }, t('defaultOpenNone')),
+              ...sections.map(section => React.createElement('option', { key: section.id, value: section.id }, section.label || section.id)),
+            ),
           ),
           React.createElement('div', { style: { padding: '12px 0 4px' } },
             React.createElement('div', { style: TITLE_STYLE }, t('choose')),
@@ -852,16 +902,21 @@ window.__ModuleLoader__.load({
                 const nameSpan = document.createElement('span')
                 nameSpan.textContent = m.base
                 nameSpan.style.cssText = 'overflow:hidden;text-overflow:ellipsis;'
+                const tagSpan = document.createElement('span')
+                tagSpan.dataset.uxmergeTag = ''
+                tagSpan.textContent = m.tag
+                tagSpan.style.cssText = 'flex:none;padding:0 5px;border-radius:6px;background:var(--dsw-alias-interactive-bg-hover, rgba(0,0,0,.06));color:var(--dsw-alias-label-tertiary,#8a8f98);font-size:11px;line-height:16px;'
                 const caret = document.createElement('span')
                 caret.textContent = '▾'
                 caret.style.cssText = 'flex:none;font-size:10px;color:var(--dsw-alias-label-tertiary,#8a8f98);'
-                // 一级菜单行只显示模型名称，不带渠道标签；渠道在悬停面板里选择。
-                label.append(nameSpan, caret)
+                // 渠道标签统一放在模型名后面，模型上方不再显示分组标题。
+                label.append(nameSpan, tagSpan, caret)
                 info.holder.style.display = 'none'
                 info.holder.parentElement.appendChild(label)
               } else {
                 const spans = existing.children
                 if (spans[0] && spans[0].textContent !== m.base) spans[0].textContent = m.base
+                if (spans[1] && spans[1].textContent !== m.tag) spans[1].textContent = m.tag
               }
               info.btn.onmouseenter = () => openPanel(info.btn, m.list, m.tags, m.base)
               info.btn.onmouseleave = scheduleClose
@@ -871,7 +926,24 @@ window.__ModuleLoader__.load({
               if (info.btn.onmouseenter) { info.btn.onmouseenter = null; info.btn.onmouseleave = null }
             }
           }
+          for (const info of infos) {
+            const parent = info.holder.parentElement
+            let tagEl = parent ? parent.querySelector(':scope > [data-uxmerge-tag]') : null
+            if (info.merged) {
+              if (tagEl) tagEl.remove()
+            } else if (tagEl) {
+              if (tagEl.textContent !== info.providerName) tagEl.textContent = info.providerName
+            } else if (parent && info.providerName) {
+              tagEl = document.createElement('span')
+              tagEl.dataset.uxmergeTag = ''
+              tagEl.textContent = info.providerName
+              tagEl.style.cssText = 'flex:none;padding:0 5px;border-radius:6px;background:var(--dsw-alias-interactive-bg-hover, rgba(0,0,0,.06));color:var(--dsw-alias-label-tertiary,#8a8f98);font-size:11px;line-height:16px;'
+              parent.appendChild(tagEl)
+            }
+          }
           for (const group of menu.querySelectorAll('[data-menu-group]')) {
+            const heading = group.querySelector(':scope > [data-menu-group-heading]')
+            if (heading && heading.style.display !== 'none') heading.style.display = 'none'
             const buttons = [...group.querySelectorAll('button[role="menuitemradio"]')].filter(b => b.querySelector('[data-model-id]'))
             const allHidden = buttons.length > 0 && buttons.every(b => b.style.display === 'none')
             if (allHidden) { if (group.style.display !== 'none') group.style.display = 'none' }

@@ -1,6 +1,6 @@
 # dsh-ux-boost（体验优化）
 
-一个 DSH 插件包，单文件夹 9 个文件：
+一个 DSH 插件包（单文件夹；原 9 个文件 + `harnessmm/` 子目录，并入 HarnessMM 核心）：
 
 - `index.js` — Host：全局约束提醒 + 侧栏置顶持久化接口 + 会话永久删除服务
 - `client.js` — Web 客户端：置顶策略 + 会话菜单“删除会话”与确认框 + 设置页折叠与约束编辑
@@ -61,3 +61,18 @@
 ## 测试
 
 `node --test test.mjs`（纯 Node 可跑，宿主依赖用 module hook 打桩）。
+
+
+## HarnessMM（已并入，适配 DSH 0.3.0-rc.2）
+
+来自 [DSH-Extensions-list/dsh-harnessmm](https://github.com/DSH-Extensions-list/dsh-harnessmm) 0.1.7（Apache-2.0），上游作者是 [YuhuaJiang2002/HarnessMM](https://github.com/YuhuaJiang2002/HarnessMM)。核心逻辑原样保留：
+
+- **受守卫的工具决策复用（GDR/CCS）**：模型在工具调用前写出一份 `<CHISEL_PLAN>` 动作库（候选 A-H，带字面守卫条件和必需收据字段）；root 工具执行后，只要收据满足守卫，适配层就按顺序把后续候选作为原生 tool-call 发出去，跳过中间的模型往返。每次替换都留替换证书，失败/歧义/证据不足时回退到原模型推理。
+- **受保护的递归自我改进（RSI）**：`harnessmm_improve` 后台训练/验证/冻结/成对测试，只有质量不退化且实测 token 更少才部署；`harnessmm_status` / `harnessmm_cancel` 查看与取消。
+- 工具与提示注册：`harnessmm:graph` 提示段、`harnessmm_status`/`harnessmm_improve`/`harnessmm_cancel` 三个工具、llm/stream、tools/*、agent/* 等 7 个原生 hook。
+- 配置（`cordis.patch.yml` 的 `harnessmm` 节点或环境变量）：`enabled`（默认 true）、`autoImprove`、`maximumCandidates`、`maximumFastSteps`、`dataDirectory` 等，默认值来自上游。
+- 本仓库若只要原来的体验优化功能，可设 `harnessmm.enabled: false`。
+
+适配点（相对上游 0.2.x 版本）：提示词获取工具 schema 改用 rc.2 的 `systemPrompt.section` text(context) → `context.toolStep.declarations` + `projectToolSchema`（rc.2 已无 `ctx.tools.schemas()`）；其余 hook 签名保持一致。RSI 的 Python 侧也已并入（`harnessmm/python/dsh_harnessmm_rsi`、`harnessmm/vendor/harnessmm` 的最小子集、`harnessmm/corpora/synthetic-python-v1.json`）：`python -m dsh_harnessmm_rsi doctor` 通过，5 个锁定文件哈希与 upstream-lock 一致。真正运行 `harnessmm_improve` 训练还需要独立的 `harnessmm-training` SDK profile 与 DSH SDK 源码，当前 profile 未配置；`harnessmm_status`/`harnessmm_cancel` 始终可用。
+
+许可：`harnessmm/LICENSE`（Apache-2.0），`harnessmm/vendor/` 来自上游原样文件。

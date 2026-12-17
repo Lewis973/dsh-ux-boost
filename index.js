@@ -395,10 +395,48 @@ class SessionDeleteService extends TypertRemoteService {
 declareRemote(SessionDeleteService, 'describe')
 declareRemote(SessionDeleteService, 'deleteSession')
 
+/** Defaults from upstream HarnessMM 0.1.7 (adapted for DSH 0.3.0-rc.2). */
+const HARNESSMM_DEFAULTS = {
+  enabled: true,
+  autoImprove: true,
+  autoImproveAfterTurns: 20,
+  autoImproveCooldownMs: 86400000,
+  iterations: 2,
+  episodeTimeoutMs: 300000,
+  maximumCandidates: 16,
+  maximumFastSteps: 8,
+  maximumPublicBytes: 65536,
+  dataDirectory: '',
+  pythonExecutable: process.platform === 'win32' ? 'python' : 'python3',
+  dshExecutable: 'dsh',
+  dshHome: '',
+  trainingProfile: 'harnessmm-training',
+  corpusPath: '',
+}
+
+/** Minus-Minus guarded tool-decision reuse core, merged from DSH-Extensions-list/dsh-harnessmm 0.1.7. */
+function mountHarnessMM(ctx, config) {
+  const opts = config?.harnessmm && typeof config.harnessmm === 'object' ? config.harnessmm : {}
+  if (opts.enabled === false || config?.harnessmmEnabled === false || process.env.DSH_UX_BOOST_HARNESSMM === '0') return
+  if (typeof ctx.inject !== 'function') return
+  ctx.inject(['llm', 'tools', 'systemPrompt', 'agents'], (host) => {
+    let alive = true
+    try { host.effect(() => () => { alive = false }, 'dsh-ux-boost: harnessmm liveness') } catch { /* 无 effect 时忽略 */ }
+    import('./harnessmm/index.mjs').then((mm) => {
+      if (!alive) return
+      try { mm.apply(host, { ...HARNESSMM_DEFAULTS, ...opts }) }
+      catch (error) { ctx.logger?.warn?.('[dsh-ux-boost] HarnessMM 启动失败：' + String(error?.stack || error)) }
+    }).catch((error) => {
+      ctx.logger?.warn?.('[dsh-ux-boost] HarnessMM 模块加载失败：' + String(error?.stack || error))
+    })
+  })
+}
+
 export function apply(ctx, config = {}) {
   // Session delete service; its own inject waits for missing services instead of failing.
   ctx.plugin(SessionDeleteService)
   registerReminder(ctx, config)
+  mountHarnessMM(ctx, config)
 
   // Persist sidebar pins over a host route the browser client reads and writes.
   ctx.inject(['connection'], host => {
@@ -420,7 +458,7 @@ export function apply(ctx, config = {}) {
 }
 
 export {
-  SessionDeleteService,
+  SessionDeleteService, HARNESSMM_DEFAULTS, mountHarnessMM,
   readConstraints, digestOf, buildFullReminder, buildShortReminder, fullReminderVisible,
   readPinsFile, writePinsFile, resolveConstraintsPath, resolvePinsPath, registerReminder, alreadyCovered,
 }
