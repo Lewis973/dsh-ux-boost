@@ -13,9 +13,13 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { rm, stat } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import {
+  SKILL_ROUTER_MODES, resolveDshHome, resolveSettingsPath, readSettings, writeSettings, json,
+  SKILL_ROUTE_KIND, SKILL_AUTO_KIND, SKILL_TEST_ROUTE, registerSkillRouter, registerSkillFindTool,
+  handleSkillRouterTest, buildSkillSuggestion, buildSkillAutoMessage, readHiddenSkillNames, messageText,
+} from './skill-router.mjs'
 
 export const name = 'dsh-ux-boost'
 export const inject = ['agents']
@@ -23,15 +27,24 @@ export const inject = ['agents']
 const FIXED_PANEL_ID = 'plugins'
 const REMINDER_KIND = 'dsh-ux-boost/constraints'
 const PINS_ROUTE = '/api/dsh-ux-boost/pins'
+const SETTINGS_ROUTE = '/api/dsh-ux-boost/settings'
 const DEFAULT_MAX_BYTES = 64 * 1024
+/** 可选「答案先行 / 精简输出」：设置里打开后，追加在每条约束提醒的末尾。 */
+const ANSWER_FIRST_TITLE = '【答案先行 / 精简输出】'
+const ANSWER_FIRST_RULE = [
+  ANSWER_FIRST_TITLE,
+  '- 先给结论或下一步动作，再给理由。',
+  '- 多步骤用编号；列表尽量不超过 5 项。',
+  '- 去掉“好问题”“希望有帮助”等开场/收尾套话，不复述用户原话。',
+  '- 每轮简短说明当前状态/已完成；结尾给一个具体下一步。',
+  '- 错误就事论事：原因、怎么修。',
+  '- 时间估计要具体，但只在有把握时给，不要瞎猜。',
+  '- 与全局约束/系统要求冲突时，以更高优先级为准；必须保留“没做/未查/风险”的收尾。',
+].join('\n')
 const PROJECTION_CACHE_DOMAIN = 'session_projcache'
 /** Session ids DSH mints: `session-<uuid>` (top level) or a bare uuid (child); leading alnum keeps `.`/`..` out. */
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_$.-]{0,127}$/u
 
-const resolveDshHome = () => {
-  const fromEnv = process.env.DSH_HOME
-  return typeof fromEnv === 'string' && fromEnv.trim() !== '' ? fromEnv : join(homedir(), '.dsh')
-}
 const resolveConstraintsPath = (config) => {
   const custom = typeof config?.constraintsPath === 'string' ? config.constraintsPath.trim() : ''
   return custom !== '' ? custom : join(resolveDshHome(), 'AGENTS.md')
@@ -60,22 +73,26 @@ function reminderMessage(text, source) {
   }
 }
 
-function buildFullReminder(path, text, digest) {
-  return reminderMessage([
+function buildFullReminder(path, text, digest, options = {}) {
+  const lines = [
     '<system-reminder>',
     '【全局约束提醒】以下内容来自 ' + path + '，是本会话的全局行为约束。每次回复前先遵循这些约束；若与本轮用户指令冲突，以用户本轮明确指令为准。',
     '',
     text,
-    '</system-reminder>',
-  ].join('\n'), { full: true, digest, path })
+  ]
+  if (options.answerFirst === true) lines.push('', ANSWER_FIRST_RULE)
+  lines.push('</system-reminder>')
+  return reminderMessage(lines.join('\n'), { full: true, digest, path })
 }
 
-function buildShortReminder(path, digest) {
-  return reminderMessage([
+function buildShortReminder(path, digest, options = {}) {
+  const lines = [
     '<system-reminder>',
     '【全局约束提醒】继续遵守本会话已加载的全局约束（来源：' + path + '，版本 ' + digest.slice(0, 12) + '）。动手前先按约束检查；若与本轮用户指令冲突，以用户本轮明确指令为准。',
-    '</system-reminder>',
-  ].join('\n'), { full: false, digest, path })
+  ]
+  if (options.answerFirst === true) lines.push('', ANSWER_FIRST_RULE)
+  lines.push('</system-reminder>')
+  return reminderMessage(lines.join('\n'), { full: false, digest, path })
 }
 
 /** Whether the visible history still carries a full reminder of this exact version. */
@@ -161,6 +178,7 @@ function registerReminder(ctx, config = {}) {
   const enabled = config?.enabled !== false
   const maxBytes = typeof config?.maxBytes === 'number' && config.maxBytes > 0 ? config.maxBytes : DEFAULT_MAX_BYTES
   const constraintsPath = resolveConstraintsPath(config)
+  const settingsPath = resolveSettingsPath(config)
   ctx.on('agent/pre-step', async ({ agent, signal }, next) => {
     const decision = await next()
     if (!enabled || decision.kind === 'reject' || signal?.aborted) return decision
@@ -173,17 +191,14 @@ function registerReminder(ctx, config = {}) {
     // 运行时去重：DSH 内置或其他插件已经注入了同一份 AGENTS.md 时，不再追加提醒，避免重复占 token。
     if (alreadyCovered(agent, decision.messages, constraintsPath, text)) return decision
     const digest = digestOf(text)
+    // 可选「答案先行 / 精简输出」：打开后追加；AGENTS.md 已写同一段规则时不重复追加。
+    const answerFirst = readSettings(settingsPath).answerFirst === true && !text.includes(ANSWER_FIRST_TITLE)
     const reminder = fullReminderVisible(agent, digest)
-      ? buildShortReminder(constraintsPath, digest)
-      : buildFullReminder(constraintsPath, text, digest)
+      ? buildShortReminder(constraintsPath, digest, { answerFirst })
+      : buildFullReminder(constraintsPath, text, digest, { answerFirst })
     return { ...decision, messages: decision.messages.concat(reminder) }
   })
 }
-
-const json = (status, value) => new Response(JSON.stringify(value), {
-  status,
-  headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
-})
 
 function originAllowed(request) {
   const site = request.headers.get('sec-fetch-site')
@@ -216,6 +231,38 @@ async function handlePins(request) {
     return json(500, { ok: false, message: '保存置顶状态失败：' + (error instanceof Error ? error.message : String(error)) })
   }
   return json(200, { ok: true, ...pins })
+}
+
+async function handleSettings(request, path = resolveSettingsPath()) {
+  if (request.method === 'GET') return json(200, { ok: true, ...readSettings(path) })
+  if (request.method !== 'POST') return json(405, { ok: false, message: 'method not allowed' })
+  if (!originAllowed(request)) return json(403, { ok: false, message: 'cross-origin request rejected' })
+  let body
+  try { body = await request.json() } catch { return json(400, { ok: false, message: 'invalid JSON' }) }
+  const next = readSettings(path)
+  let changed = false
+  if (body?.answerFirst !== undefined) {
+    if (typeof body.answerFirst !== 'boolean') return json(400, { ok: false, message: 'answerFirst must be a boolean' })
+    next.answerFirst = body.answerFirst
+    changed = true
+  }
+  if (body?.skillRouter !== undefined) {
+    if (!SKILL_ROUTER_MODES.includes(body.skillRouter)) return json(400, { ok: false, message: 'skillRouter must be off, suggest or auto' })
+    next.skillRouter = body.skillRouter
+    changed = true
+  }
+  if (body?.skillRouterMax !== undefined) {
+    if (body.skillRouterMax !== 1 && body.skillRouterMax !== 2) return json(400, { ok: false, message: 'skillRouterMax must be 1 or 2' })
+    next.skillRouterMax = body.skillRouterMax
+    changed = true
+  }
+  if (!changed) return json(400, { ok: false, message: 'no setting to change' })
+  try {
+    writeSettings(path, next)
+  } catch (error) {
+    return json(500, { ok: false, message: '保存设置失败：' + (error instanceof Error ? error.message : String(error)) })
+  }
+  return json(200, { ok: true, ...readSettings(path) })
 }
 
 // ─── session deletion (merged from dsh-session-clean-delete) ───
@@ -437,6 +484,8 @@ export function apply(ctx, config = {}) {
   ctx.plugin(SessionDeleteService)
   registerReminder(ctx, config)
   mountHarnessMM(ctx, config)
+  try { registerSkillRouter(ctx, config) } catch (error) { ctx.logger?.warn?.('[dsh-ux-boost] skill router failed: ' + String(error?.stack || error)) }
+  try { registerSkillFindTool(ctx) } catch (error) { ctx.logger?.warn?.('[dsh-ux-boost] skill_find failed: ' + String(error?.stack || error)) }
 
   // Persist sidebar pins over a host route the browser client reads and writes.
   ctx.inject(['connection'], host => {
@@ -452,8 +501,20 @@ export function apply(ctx, config = {}) {
         requestBody: 'buffered',
         fetch: request => handlePins(request),
       })
-      return () => { void disposePins() }
-    }, 'dsh-ux-boost: pins route')
+      const disposeSettings = fetchFace.register({
+        path: SETTINGS_ROUTE,
+        methods: ['GET', 'POST'],
+        requestBody: 'buffered',
+        fetch: request => handleSettings(request),
+      })
+      const disposeSkillTest = fetchFace.register({
+        path: SKILL_TEST_ROUTE,
+        methods: ['GET'],
+        requestBody: 'buffered',
+        fetch: request => handleSkillRouterTest(request, ctx),
+      })
+      return () => { void disposePins(); void disposeSettings(); void disposeSkillTest() }
+    }, 'dsh-ux-boost: pins + settings routes')
   })
 }
 
@@ -461,4 +522,7 @@ export {
   SessionDeleteService, HARNESSMM_DEFAULTS, mountHarnessMM,
   readConstraints, digestOf, buildFullReminder, buildShortReminder, fullReminderVisible,
   readPinsFile, writePinsFile, resolveConstraintsPath, resolvePinsPath, registerReminder, alreadyCovered,
+  ANSWER_FIRST_RULE, ANSWER_FIRST_TITLE, readSettings, writeSettings, resolveSettingsPath, handleSettings,
+  SKILL_ROUTE_KIND, SKILL_AUTO_KIND, SKILL_TEST_ROUTE, registerSkillRouter, registerSkillFindTool, handleSkillRouterTest,
+  buildSkillSuggestion, buildSkillAutoMessage, readHiddenSkillNames, messageText,
 }

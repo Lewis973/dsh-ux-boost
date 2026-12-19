@@ -1,0 +1,7 @@
+# 更新记录
+
+- **1.2.5**：精简（无行为变化）：skill 路由的 host 代码/工具（常量、建议与自动加载消息、registerSkillRouter、skill_find、测试路由）从 index.js 合并到 skill-router.mjs，settings/json 小工具随之同 ；去重同义词表与停用词；README 把「功能」与「功能与入口」合成一套清单（更新记录指向 CHANGELOG.md）；locale 描述缩短。
+- **1.2.4**：补齐 `CHANGELOG.md` 与 `package.json` 的 `scripts.test`（`node --test test.mjs harnessmm-core.test.mjs harnessmm-adapter.test.mjs harnessmm-e2e.test.mjs`）。无行为变化；`dsh-plugin-devkit` 的 `plugin_check` 通过（0 P0 / 0 P1 / 0 P2）。
+- **1.2.3**：新增 Skill 路由（P0/P1）：本地 skill 索引 + 每轮确定性匹配 + 「Skill 路由」设置（关闭/仅提醒/自动加载，默认仅提醒，可调 1–2 个）+ `skill_find` 搜索工具 + 测试匹配入口；高置信度自动加载、上下文压缩后重新评估；不改现有功能。
+- **1.2.2**：新增可选开关「答案先行 / 精简输出」（设置 → 体验优化，默认关闭）：开启后在每条消息的全局约束提醒末尾追加一段简短中文规则；不改 AGENTS.md，不重复注入已有内容。
+- **1.2.1**：修复「打开设置时默认打开」失效：拨动折叠开关/展开折叠组不再清空已选默认项；每次重新打开设置都按当前对话框重新定位，分区未就绪时等待、点完校验 `aria-current` 并有限重试。

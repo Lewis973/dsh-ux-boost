@@ -1,9 +1,9 @@
 {
   "name": "@local/dsh-ux-boost",
-  "version": "1.2.1",
+  "version": "1.2.5",
   "private": true,
   "type": "module",
-  "description": "DSH 体验优化：全局约束提醒、侧栏置顶管理、会话永久删除、设置页折叠、模型渠道合并；并入 HarnessMM（受守卫的工具决策复用、受保护的递归自我改进）。",
+  "description": "DSH 体验优化：全局约束提醒、侧栏置顶管理、会话永久删除、设置页折叠、模型渠道合并；Skill 路由；答案先行 / 精简输出可选开关；并入 HarnessMM（受守卫的工具决策复用、受保护的递归自我改进）。",
   "icon": "icon.svg",
   "engines": {
     "dsh": "^0.3.0-rc.2"
@@ -22,7 +22,9 @@
     "locale",
     "icon.svg",
     "README.md",
-    "harnessmm"
+    "harnessmm",
+    "skill-router.mjs",
+    "CHANGELOG.md"
   ],
   "dsh": {
     "bundle": {
@@ -38,5 +40,8 @@
         "@deepseek-ai/dsh-client-ui-primitives"
       ]
     }
+  },
+  "scripts": {
+    "test": "node --test test.mjs harnessmm-core.test.mjs harnessmm-adapter.test.mjs harnessmm-e2e.test.mjs"
   }
 }

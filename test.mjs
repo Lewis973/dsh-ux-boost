@@ -23,9 +23,11 @@ registerHooks({
 })
 
 const mod = await import('./index.js')
+const sr = await import('./skill-router.mjs')
 const {
   readConstraints, digestOf, buildFullReminder, buildShortReminder, fullReminderVisible,
   readPinsFile, writePinsFile, registerReminder, SessionDeleteService,
+  ANSWER_FIRST_RULE, ANSWER_FIRST_TITLE, readSettings, writeSettings, handleSettings, buildSkillSuggestion, registerSkillRouter,
 } = mod
 const dir = mkdtempSync(join(tmpdir(), 'dsh-ux-boost-'))
 
@@ -419,7 +421,7 @@ test('client registers the UX Boost settings page without constraints editor', a
   assert.equal(section.entry.order, 900)
   const rendered = section.component({ t: (k, p) => k + (p ? String(p.n ?? '') : '') })
   const json = JSON.stringify(rendered)
-  for (const key of ['features', 'usageTitle', 'usageConstraints', 'usagePins', 'usageDelete', 'usageFold', 'enabled', 'expanded', 'choose']) assert.ok(json.includes(key), key)
+  for (const key of ['features', 'usageTitle', 'usageConstraints', 'usagePins', 'usageDelete', 'usageFold', 'enabled', 'expanded', 'choose', 'answerFirst', 'answerFirstDesc']) assert.ok(json.includes(key), key)
   assert.equal(json.includes('constraintsTitle'), false)
   assert.equal(json.includes('textarea'), false)
   assert.equal(rendered.children.filter(c => c && c.type === 'p').length, 0)
@@ -470,6 +472,143 @@ test('model merge helpers normalize names, group similar models, and tag channel
   assert.equal(shown.map(entry => entry.tag).join(','), 'Qwen,WorkBuddy')
   assert.equal(shown.every(entry => entry.item.providerId !== 'deepseek-account'), true)
   assert.equal(m.groupModels([{ providerId: 'a', modelId: 'm', name: 'unique-model' }]).length, 0)
+})
+
+test('answer-first rule is off by default and appended only when enabled', () => {
+  const settingsPath = join(dir, 'settings.json')
+  assert.deepEqual(readSettings(settingsPath), { answerFirst: false, skillRouter: 'suggest', skillRouterMax: 2 })
+  writeSettings(settingsPath, { answerFirst: true })
+  assert.deepEqual(readSettings(settingsPath), { answerFirst: true, skillRouter: 'suggest', skillRouterMax: 2 })
+  const full = buildFullReminder('C:/x/AGENTS.md', '约束正文', 'd1', { answerFirst: true })
+  assert.ok(full.content[0].text.includes(ANSWER_FIRST_RULE))
+  assert.equal(full.content[0].text.split(ANSWER_FIRST_TITLE).length - 1, 1)
+  const plain = buildFullReminder('C:/x/AGENTS.md', '约束正文', 'd1')
+  assert.equal(plain.content[0].text.includes(ANSWER_FIRST_TITLE), false)
+  const short = buildShortReminder('C:/x/AGENTS.md', 'd1', { answerFirst: true })
+  assert.ok(short.content[0].text.includes('先给结论或下一步动作'))
+  assert.equal(buildShortReminder('C:/x/AGENTS.md', 'd1').content[0].text.includes(ANSWER_FIRST_TITLE), false)
+})
+
+test('reminder listener appends the answer-first rule only when on, once, and not when AGENTS.md already has it', async () => {
+  let listener
+  const ctx = { on: (name, fn) => { if (name === 'agent/pre-step') listener = fn; return () => {} } }
+  const agentsFile = join(dir, 'AGENTS-answer-first.md')
+  const settingsFile = join(dir, 'settings-answer-first.json')
+  writeFileSync(agentsFile, '# 规则AF', 'utf8')
+  writeSettings(settingsFile, { answerFirst: true })
+  registerReminder(ctx, { enabled: true, constraintsPath: agentsFile, settingsPath: settingsFile })
+  const events = []
+  const agent = { session: { header: { origin: undefined }, surface: { nodes: [] }, eventAt: n => events[n - 1] } }
+  const userMsg = { id: 'u1', role: 'user', content: [{ type: 'text', text: '你好' }], source: { kind: 'user' } }
+  const next = async () => ({ kind: 'enter', messages: [userMsg] })
+  const on = await listener({ agent, signal: { aborted: false } }, next)
+  const textOn = on.messages[1].content[0].text
+  assert.ok(textOn.includes(ANSWER_FIRST_TITLE))
+  assert.equal(textOn.split(ANSWER_FIRST_TITLE).length - 1, 1)
+  events.push({ type: 'user/message', data: { source: on.messages[1].source } })
+  agent.session.surface.nodes = [1]
+  const on2 = await listener({ agent, signal: { aborted: false } }, next)
+  assert.equal(on2.messages[1].source.full, false)
+  assert.ok(on2.messages[1].content[0].text.includes(ANSWER_FIRST_TITLE))
+  writeSettings(settingsFile, { answerFirst: false })
+  const off = await listener({ agent, signal: { aborted: false } }, next)
+  assert.equal(off.messages[1].content[0].text.includes(ANSWER_FIRST_TITLE), false)
+  writeSettings(settingsFile, { answerFirst: true })
+  writeFileSync(agentsFile, '# 规则AF\n' + ANSWER_FIRST_RULE, 'utf8')
+  const covered = await listener({ agent, signal: { aborted: false } }, next)
+  assert.equal(covered.messages[1].content[0].text.split(ANSWER_FIRST_TITLE).length - 1, 1)
+})
+
+test('settings route reads and writes answerFirst (default false)', async () => {
+  const settingsFile = join(dir, 'settings-route.json')
+  const headers = { get: () => null }
+  const res1 = await handleSettings({ method: 'GET', headers }, settingsFile)
+  const j1 = await res1.json()
+  assert.equal(j1.ok, true)
+  assert.equal(j1.answerFirst, false)
+  const res2 = await handleSettings({ method: 'POST', headers, json: async () => ({ answerFirst: true }) }, settingsFile)
+  const j2 = await res2.json()
+  assert.equal(j2.ok, true)
+  assert.equal(j2.answerFirst, true)
+  assert.deepEqual(readSettings(settingsFile), { answerFirst: true, skillRouter: 'suggest', skillRouterMax: 2 })
+  const res3 = await handleSettings({ method: 'POST', headers, json: async () => ({ answerFirst: 'yes' }) }, settingsFile)
+  assert.equal(res3.status, 400)
+})
+
+test('skill router: explicit name wins, keyword overlap suggests, small talk stays silent', () => {
+  const skills = [
+    { name: 'zh-tdd', description: '测试驱动开发。适用于用户想用先写测试的方式构建功能或修复缺陷。', invocation: { modelInvocable: true } },
+    { name: 'deep-ptc-clean-code', description: 'Design, refactor or review readable code.', invocation: { modelInvocable: true } },
+    { name: 'zh-code-review', description: '按 Standards 和 Spec 两个轴线审查变更。', invocation: { modelInvocable: true } },
+    { name: 'hidden-skill', description: '设计审计专用', invocation: { modelInvocable: true } },
+    { name: 'not-invocable', description: '设计审计专用', invocation: { modelInvocable: false } },
+  ]
+  const index = sr.buildSkillIndex(skills, ['hidden-skill'])
+  assert.equal(index.length, 3)
+  const named = sr.matchSkills('用 zh-tdd 来写', index, { max: 2 })
+  assert.equal(named[0].name, 'zh-tdd')
+  assert.match(named[0].reason, /明确提到/)
+  const design = sr.matchSkills('帮我做设计审计', index, { max: 2 })
+  assert.ok(design.length > 0)
+  assert.ok(design.every(m => m.reason.includes('关键词命中')))
+  assert.deepEqual(sr.matchSkills('你好，今天天气怎么样', index, { max: 2 }), [])
+})
+
+test('settings include skillRouter defaults and accept updates', async () => {
+  const f = join(dir, 'settings-router.json')
+  assert.deepEqual(readSettings(f), { answerFirst: false, skillRouter: 'suggest', skillRouterMax: 2 })
+  const res = await handleSettings({ method: 'POST', headers: { get: () => null }, json: async () => ({ skillRouter: 'auto', skillRouterMax: 1 }) }, f)
+  const j = await res.json()
+  assert.equal(j.ok, true)
+  assert.equal(j.skillRouter, 'auto')
+  assert.equal(j.skillRouterMax, 1)
+  const bad = await handleSettings({ method: 'POST', headers: { get: () => null }, json: async () => ({ skillRouter: 'nope' }) }, f)
+  assert.equal(bad.status, 400)
+})
+
+test('skill suggestion message names the skill and why', () => {
+  const msg = buildSkillSuggestion([{ name: 'zh-tdd', reason: '明确提到 skill 名：zh-tdd', description: '测试驱动开发' }])
+  assert.equal(msg.source.kind, 'dsh-ux-boost/skill-route')
+  assert.match(msg.content[0].text, /zh-tdd/)
+  assert.match(msg.content[0].text, /明确提到 skill 名/)
+})
+
+test('skill router pre-step: suggest, auto-load, off, and no duplicates', async () => {
+  let listener
+  const fakeSkills = {
+    async snapshot() { return { skills: [{ name: 'zh-tdd', description: '测试驱动开发。适用于用户想用先写测试的方式构建功能或修复缺陷。', invocation: { modelInvocable: true } }], complete: true } },
+    async get(name) { return name === 'zh-tdd' ? { name, content: 'TDD 正文内容' } : undefined },
+  }
+  const host = { skills: fakeSkills, on: (name, fn) => { if (name === 'agent/pre-step') listener = fn } }
+  const ctx = { inject: (deps, cb) => cb(host), get: () => undefined }
+  const settingsFile = join(dir, 'settings-skill-router.json')
+  registerSkillRouter(ctx, { settingsPath: settingsFile })
+  const agent = { session: { header: { origin: undefined } } }
+  const userMsg = { id: 'u1', role: 'user', content: [{ type: 'text', text: '用 zh-tdd 来写这个功能' }], source: { kind: 'user' } }
+  const next = async () => ({ kind: 'enter', messages: [userMsg] })
+  const first = await listener({ agent, signal: { aborted: false } }, next)
+  assert.equal(first.messages.length, 2)
+  assert.equal(first.messages[1].source.kind, 'dsh-ux-boost/skill-route')
+  assert.match(first.messages[1].content[0].text, /zh-tdd/)
+  const again = await listener({ agent, signal: { aborted: false } }, async () => ({ kind: 'enter', messages: first.messages }))
+  assert.equal(again.messages.length, first.messages.length)
+  writeSettings(settingsFile, { answerFirst: false, skillRouter: 'auto', skillRouterMax: 2 })
+  const auto = await listener({ agent, signal: { aborted: false } }, next)
+  assert.equal(auto.messages.length, 2)
+  assert.equal(auto.messages[1].source.kind, 'dsh-ux-boost/skill-auto')
+  assert.match(auto.messages[1].content[0].text, /skill_content name="zh-tdd"/)
+  assert.match(auto.messages[1].content[0].text, /TDD 正文内容/)
+  const autoAgain = await listener({ agent, signal: { aborted: false } }, async () => ({ kind: 'enter', messages: auto.messages }))
+  assert.equal(autoAgain.messages.length, auto.messages.length)
+  writeSettings(settingsFile, { answerFirst: false, skillRouter: 'off', skillRouterMax: 2 })
+  const off = await listener({ agent, signal: { aborted: false } }, next)
+  assert.equal(off.messages.length, 1)
+  // after a compaction: no new user message and the loaded skill content is gone → re-evaluate from the remembered query
+  writeSettings(settingsFile, { answerFirst: false, skillRouter: 'auto', skillRouterMax: 2 })
+  const compacted = await listener({ agent, signal: { aborted: false } }, async () => ({ kind: 'enter', messages: [{ id: 'c1', role: 'user', content: [{ type: 'text', text: '（压缩摘要）' }], source: { kind: 'compact-checkpoint' } }] }))
+  assert.equal(compacted.messages.length, 2)
+  assert.equal(compacted.messages[1].source.kind, 'dsh-ux-boost/skill-auto')
+  assert.match(compacted.messages[1].content[0].text, /skill_content name="zh-tdd"/)
 })
 
 test.after(() => rmSync(dir, { recursive: true, force: true }))

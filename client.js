@@ -15,6 +15,8 @@ window.__ModuleLoader__.load({
 
     const FIXED_PANEL_ID = 'plugins'
     const ROUTE = '/api/dsh-ux-boost/pins'
+    const SETTINGS_ROUTE = '/api/dsh-ux-boost/settings'
+    const SKILL_TEST_ROUTE = '/api/dsh-ux-boost/skill-router'
     const STORAGE_KEY = 'dsh-ux-boost.pins.v1'
     const DELETE_NS = 'uxBoostSessionDelete'
 
@@ -501,7 +503,7 @@ window.__ModuleLoader__.load({
       const zh = {
         nav: '体验优化',
         title: '体验优化',
-        features: '全局约束提醒 · 侧栏置顶管理 · 会话永久删除 · 设置页折叠 · 模型渠道合并 · HarnessMM 受守卫工具复用与自我改进',
+        features: '全局约束提醒 · 侧栏置顶管理 · 会话永久删除 · 设置页折叠 · 模型渠道合并 · HarnessMM 受守卫工具复用与自我改进 · 答案先行 / 精简输出（可选）',
         usageTitle: '功能与入口',
         usageConstraints: '全局约束提醒：每条消息自动附上 ~/.dsh/AGENTS.md；DSH 已内置注入时自动跳过。',
         usagePins: '侧栏置顶管理：左侧栏“更多”菜单里固定或取消入口，重启后保持。',
@@ -519,11 +521,29 @@ window.__ModuleLoader__.load({
         defaultOpen: '打开设置时默认打开',
         defaultOpenDesc: '选中一项，打开设置时直接进入该页；不选则跟随原生默认（第一项）。',
         defaultOpenNone: '跟随原生默认',
+        answerFirstTitle: '答案先行 / 精简输出',
+        answerFirst: '答案先行 / 精简输出',
+        answerFirstDesc: '开启后，每条消息的约束提醒末尾追加一小段中文规则：先给结论、少套话、列表精简、结尾给下一步。默认关闭。',
+        usageAnswerFirst: '答案先行 / 精简输出（可选，默认关闭）：打开后，每条消息的约束提醒末尾追加一段简短中文规则（先结论、少套话、列表 ≤5 项、给下一步）；不改 ~/.dsh/AGENTS.md。',
+        skillRouterTitle: 'Skill 路由',
+        skillRouterDesc: '不用记 skill 名字：按你这条消息的关键词，从本地 skill 目录里做确定性匹配（不调用模型）。',
+        skillRouterMode: 'Skill 路由模式',
+        skillRouterModeDesc: '关闭 = 不匹配不提醒；仅提醒 = 强匹配时在提醒里建议用某个 skill；自动加载 = 高置信度时直接把 skill 内容加载进来。',
+        skillRouterOff: '关闭',
+        skillRouterSuggest: '仅提醒',
+        skillRouterAuto: '自动加载',
+        skillRouterMax: '自动加载最多',
+        skillRouterMaxDesc: '自动加载时一次最多加载几个 skill（1–2）。',
+        skillRouterTest: '测试匹配',
+        skillRouterTestPlaceholder: '输入一句话，例如：帮我做设计审计',
+        skillRouterTestBtn: '测试',
+        skillRouterTestNone: '没有强匹配（不会提醒）',
+        usageSkillRouter: 'Skill 路由：默认「仅提醒」——按消息关键词确定性匹配本地 skill，强匹配才给建议（带命中理由）；可切到「自动加载」或「关闭」。',
       }
       const en = {
         nav: 'UX Boost',
         title: 'UX Boost',
-        features: 'Global constraints reminder · Sidebar pin management · Permanent session delete · Settings folding · Model channel merge · HarnessMM guarded reuse and self-improvement',
+        features: 'Global constraints reminder · Sidebar pin management · Permanent session delete · Settings folding · Model channel merge · HarnessMM guarded reuse and self-improvement · Answer first / terse output (optional)',
         usageTitle: 'Features and entry points',
         usageConstraints: 'Global constraints reminder: every message appends ~/.dsh/AGENTS.md; skipped automatically when DSH already injects it.',
         usagePins: 'Sidebar pin management: pin or unpin entries from the sidebar “More” menu; kept across restarts.',
@@ -541,6 +561,24 @@ window.__ModuleLoader__.load({
         defaultOpen: 'Open settings on',
         defaultOpenDesc: 'Pick the section to show first when settings opens; leave as native default to use the first item.',
         defaultOpenNone: 'Native default',
+        answerFirstTitle: 'Answer first / terse output',
+        answerFirst: 'Answer first / terse output',
+        answerFirstDesc: 'When on, each message’s constraints reminder ends with a short Chinese rule: lead with the conclusion, skip filler, keep lists short, end with a next step. Off by default.',
+        usageAnswerFirst: 'Answer first / terse output (optional, off by default): when enabled, each message’s constraints reminder ends with a short Chinese rule (conclusion first, no filler, lists ≤5, a next step); it does not change ~/.dsh/AGENTS.md.',
+        skillRouterTitle: 'Skill routing',
+        skillRouterDesc: 'No need to remember skill names: deterministic keyword matching over the local skill index (no model call).',
+        skillRouterMode: 'Skill routing mode',
+        skillRouterModeDesc: 'Off = no matching; Suggest = show a hint when the match is strong; Auto = load the matched skill content when confidence is high.',
+        skillRouterOff: 'Off',
+        skillRouterSuggest: 'Suggest only',
+        skillRouterAuto: 'Auto load',
+        skillRouterMax: 'Auto load at most',
+        skillRouterMaxDesc: 'How many skills auto-load may inject per message (1–2).',
+        skillRouterTest: 'Test match',
+        skillRouterTestPlaceholder: 'Type a sentence, e.g. 帮我做设计审计',
+        skillRouterTestBtn: 'Test',
+        skillRouterTestNone: 'No strong match (nothing would be suggested)',
+        usageSkillRouter: 'Skill routing: default “Suggest only” — deterministic keyword match against local skills, hint only on a strong match (with the reason); switch to “Auto load” or “Off”.',
       }
       ctx.effect(() => ctx.locale.register(SETTINGS_NS, { zh, en }), 'dsh-ux-boost: settings dictionary')
 
@@ -703,6 +741,50 @@ window.__ModuleLoader__.load({
         const sections = entries().sort(byName)
         const foldedIds = foldedIdsFor(current, entries())
         void version
+        const [answerFirst, setAnswerFirst] = React.useState(null)
+        const [answerFirstBusy, setAnswerFirstBusy] = React.useState(false)
+        const [skillRouter, setSkillRouter] = React.useState('suggest')
+        const [skillRouterMax, setSkillRouterMax] = React.useState(2)
+        const [skillTestQuery, setSkillTestQuery] = React.useState('')
+        const [skillTestResult, setSkillTestResult] = React.useState(null)
+        React.useEffect(() => {
+          let alive = true
+          fetch(SETTINGS_ROUTE, { headers: { accept: 'application/json' }, cache: 'no-store' })
+            .then(res => (res.ok ? res.json() : null))
+            .then(data => {
+              if (!alive || !data || data.ok !== true) return
+              setAnswerFirst(data.answerFirst === true)
+              if (data.skillRouter) setSkillRouter(data.skillRouter)
+              if (data.skillRouterMax === 1 || data.skillRouterMax === 2) setSkillRouterMax(data.skillRouterMax)
+            })
+            .catch(() => {})
+          return () => { alive = false }
+        }, [])
+        const saveSkillRouter = (patch) => {
+          const next = { skillRouter, skillRouterMax, ...patch }
+          setSkillRouter(next.skillRouter)
+          setSkillRouterMax(next.skillRouterMax)
+          fetch(SETTINGS_ROUTE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ skillRouter: next.skillRouter, skillRouterMax: next.skillRouterMax }) })
+            .then(res => (res.ok ? res.json() : null))
+            .then(data => { if (data && data.ok === true) { setSkillRouter(data.skillRouter); setSkillRouterMax(data.skillRouterMax) } })
+            .catch(() => {})
+        }
+        const runSkillTest = () => {
+          const q = String(skillTestQuery || '').trim()
+          if (!q) { setSkillTestResult({ query: '', count: 0, matches: [] }); return }
+          fetch(SKILL_TEST_ROUTE + '?q=' + encodeURIComponent(q), { headers: { accept: 'application/json' }, cache: 'no-store' })
+            .then(res => (res.ok ? res.json() : null))
+            .then(data => { if (data && data.ok === true) setSkillTestResult(data) })
+            .catch(() => {})
+        }
+        const toggleAnswerFirst = (next) => {
+          setAnswerFirstBusy(true)
+          fetch(SETTINGS_ROUTE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ answerFirst: next }) })
+            .then(res => (res.ok ? res.json() : null))
+            .then(data => { if (data && data.ok === true) setAnswerFirst(data.answerFirst === true) })
+            .catch(() => {})
+            .then(() => setAnswerFirstBusy(false))
+        }
         const toggleFold = (id, checked) => {
           const next = new Set(foldedIds)
           if (checked) next.add(id); else next.delete(id)
@@ -715,7 +797,7 @@ window.__ModuleLoader__.load({
           React.createElement('h2', { style: { margin: '0 0 4px', fontSize: 18, lineHeight: '28px', fontWeight: 500, color: 'var(--dsw-alias-label-primary)' } }, t('title')),
           React.createElement('div', { style: { fontSize: 12, lineHeight: '18px', marginBottom: 8, color: 'var(--dsw-alias-label-tertiary, #8a8f98)' } }, t('features')),
           React.createElement('h3', { style: H3_STYLE }, t('usageTitle')),
-          ...['usageConstraints', 'usagePins', 'usageDelete', 'usageFold', 'usageModels'].map((key) => React.createElement('div', { key, style: GUIDE_STYLE }, t(key))),
+          ...['usageConstraints', 'usagePins', 'usageDelete', 'usageFold', 'usageModels', 'usageAnswerFirst', 'usageSkillRouter'].map((key) => React.createElement('div', { key, style: GUIDE_STYLE }, t(key))),
           React.createElement('h3', { style: H3_STYLE }, t('foldTitle')),
           React.createElement('div', { style: ROW_STYLE },
             React.createElement('div', { style: TEXT_STYLE },
@@ -754,6 +836,61 @@ window.__ModuleLoader__.load({
               React.createElement('input', { type: 'checkbox', checked: foldedIds.includes(section.id), disabled: !current.enabled, onChange: (event) => toggleFold(section.id, event.target.checked) }),
               React.createElement('span', null, section.label || section.id),
             )),
+          ),
+          React.createElement('h3', { style: H3_STYLE }, t('answerFirstTitle')),
+          React.createElement('div', { style: ROW_STYLE },
+            React.createElement('div', { style: TEXT_STYLE },
+              React.createElement('div', { style: TITLE_STYLE }, t('answerFirst')),
+              React.createElement('div', { style: DESC_STYLE }, t('answerFirstDesc')),
+            ),
+            makeSwitch(answerFirst === true, (next) => toggleAnswerFirst(next), t('answerFirst'), Boolean(answerFirstBusy)),
+          ),
+          React.createElement('h3', { style: H3_STYLE }, t('skillRouterTitle')),
+          React.createElement('div', { style: DESC_STYLE }, t('skillRouterDesc')),
+          React.createElement('div', { style: ROW_STYLE },
+            React.createElement('div', { style: TEXT_STYLE },
+              React.createElement('div', { style: TITLE_STYLE }, t('skillRouterMode')),
+              React.createElement('div', { style: DESC_STYLE }, t('skillRouterModeDesc')),
+            ),
+            React.createElement('select', {
+              'aria-label': t('skillRouterMode'),
+              value: skillRouter || 'suggest',
+              onChange: (event) => saveSkillRouter({ skillRouter: event.target.value }),
+              style: { minWidth: 140, padding: '4px 8px', borderRadius: 8, border: '0.5px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2, #fff)', color: 'var(--dsw-alias-label-primary)', fontSize: 13 },
+            },
+              React.createElement('option', { value: 'off' }, t('skillRouterOff')),
+              React.createElement('option', { value: 'suggest' }, t('skillRouterSuggest')),
+              React.createElement('option', { value: 'auto' }, t('skillRouterAuto')),
+            ),
+          ),
+          React.createElement('div', { style: ROW_STYLE },
+            React.createElement('div', { style: TEXT_STYLE },
+              React.createElement('div', { style: TITLE_STYLE }, t('skillRouterMax')),
+              React.createElement('div', { style: DESC_STYLE }, t('skillRouterMaxDesc')),
+            ),
+            React.createElement('select', {
+              'aria-label': t('skillRouterMax'),
+              value: skillRouterMax,
+              onChange: (event) => saveSkillRouter({ skillRouterMax: Number(event.target.value) }),
+              style: { minWidth: 80, padding: '4px 8px', borderRadius: 8, border: '0.5px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2, #fff)', color: 'var(--dsw-alias-label-primary)', fontSize: 13 },
+            },
+              React.createElement('option', { value: 1 }, '1'),
+              React.createElement('option', { value: 2 }, '2'),
+            ),
+          ),
+          React.createElement('div', { style: { padding: '8px 0 4px' } },
+            React.createElement('div', { style: TITLE_STYLE }, t('skillRouterTest')),
+            React.createElement('div', { style: { display: 'flex', gap: 8, marginTop: 6 } },
+              React.createElement('input', {
+                'aria-label': t('skillRouterTest'),
+                placeholder: t('skillRouterTestPlaceholder'),
+                value: skillTestQuery,
+                onChange: (event) => setSkillTestQuery(event.target.value),
+                style: { flex: 1, padding: '4px 8px', borderRadius: 8, border: '0.5px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2, #fff)', color: 'var(--dsw-alias-label-primary)', fontSize: 13 },
+              }),
+              React.createElement('button', { type: 'button', onClick: () => runSkillTest() }, t('skillRouterTestBtn')),
+            ),
+            skillTestResult ? React.createElement('div', { style: { fontSize: 12, marginTop: 6 } }, skillTestResult.count > 0 ? skillTestResult.matches.map(m => m.name + ' — ' + m.reason).join(' ; ') : t('skillRouterTestNone')) : null,
           ),
         )
       }

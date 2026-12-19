@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "体验优化",
-    "description": "全局约束提醒（检测到 DSH 已内置注入时自动跳过）；侧栏置顶管理；会话永久删除；设置页折叠；模型渠道合并（同名模型合并成一行，第一级只显示模型名，悬停按渠道显示名如 CodeArts 选渠道，不显示 DeepSeek 账号）。需先安装 AnySearch 插件（@anysearch/anysearch-dsh）。"
+    "description": "全局约束提醒；侧栏置顶；会话永久删除；设置页折叠；模型渠道合并；Skill 路由（仅提醒/自动加载）；答案先行 / 精简输出（可选，默认关闭）；需先安装 AnySearch 插件（@anysearch/anysearch-dsh）。"
   }
 }
