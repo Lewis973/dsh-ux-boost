@@ -7,19 +7,16 @@
  *    pointer otherwise.
  * 2. Persists left-sidebar panel pins in $DSH_HOME/storages/dsh-ux-boost/pins.json
  *    and serves them on /api/dsh-ux-boost/pins (fixed panels are never listed).
- * 3. Registers the permanent session deletion service (`sessionDelete`), merged
- *    from dsh-session-clean-delete: `describe` and `deleteSession` over /api RPC.
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
-import { rm, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import {
-  SKILL_ROUTER_MODES, resolveDshHome, resolveSettingsPath, readSettings, writeSettings, json,
+  SKILL_ROUTER_MODES, ANSWER_FIRST_STYLES, resolveDshHome, resolveSettingsPath, readSettings, writeSettings, json,
   SKILL_ROUTE_KIND, SKILL_AUTO_KIND, SKILL_TEST_ROUTE, registerSkillRouter, registerSkillFindTool,
   handleSkillRouterTest, buildSkillSuggestion, buildSkillAutoMessage, readHiddenSkillNames, messageText,
 } from './skill-router.mjs'
+import { registerContextSlim, contextTextOf, contextSha, saveContextOutput, searchContextStore, buildContextSlimSummary, CONTEXT_SLIM_DEFAULT_MAX_BYTES, resolveContextStoreDir } from './context-slim.mjs'
 
 export const name = 'dsh-ux-boost'
 export const inject = ['agents']
@@ -41,9 +38,37 @@ const ANSWER_FIRST_RULE = [
   '- 时间估计要具体，但只在有把握时给，不要瞎猜。',
   '- 与全局约束/系统要求冲突时，以更高优先级为准；必须保留“没做/未查/风险”的收尾。',
 ].join('\n')
-const PROJECTION_CACHE_DOMAIN = 'session_projcache'
-/** Session ids DSH mints: `session-<uuid>` (top level) or a bare uuid (child); leading alnum keeps `.`/`..` out. */
-const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_$.-]{0,127}$/u
+
+/** caveman / ultracave: based on JuliusBrussee/caveman README《Say less》. */
+const CAVEMAN_TITLE = '【答案先行 / 精简输出 · caveman】'
+const CAVEMAN_RULE = [
+  CAVEMAN_TITLE,
+  '- 先答后因：先说结论或下一步，再说理由。',
+  '- 一句一个意思、≤20 词；用主动句，一次只说一个意思。',
+  '- not/never/no/only 不能省；数字和单位要准。',
+  '- 代码/命令/路径/报错逐字原样。',
+  '- 不寒暄不预告。',
+  '- 安全/不可逆/用户困惑时说完整句。',
+  '- 不改用户的 prompt。',
+].join('\n')
+const ULTRACAVE_TITLE = '【答案先行 / 精简输出 · ultracave】'
+const ULTRACAVE_RULE = [
+  ULTRACAVE_TITLE,
+  '- 极限压缩：能省则省；先答后因。',
+  '- 用短语，一句一个意思、≤10 词；删冠词、连词、系动词；每个事实只说一次。',
+  '- not/never/no/only 不能省；数字和单位要准。',
+  '- 代码/命令/路径/报错逐字原样。',
+  '- 不寒暄不预告。',
+  '- 安全/不可逆/用户困惑时说完整句。',
+  '- 不改用户的 prompt。',
+].join('\n')
+
+const ANSWER_FIRST_RULES = { concise: ANSWER_FIRST_RULE, caveman: CAVEMAN_RULE, ultracave: ULTRACAVE_RULE }
+const ANSWER_FIRST_TITLES = { concise: ANSWER_FIRST_TITLE, caveman: CAVEMAN_TITLE, ultracave: ULTRACAVE_TITLE }
+function answerFirstRuleFor(options = {}) {
+  const style = typeof options === 'string' ? options : (options?.answerFirstStyle ?? (options?.answerFirst === true ? 'concise' : 'off'))
+  return ANSWER_FIRST_RULES[style] ?? ''
+}
 
 const resolveConstraintsPath = (config) => {
   const custom = typeof config?.constraintsPath === 'string' ? config.constraintsPath.trim() : ''
@@ -80,7 +105,8 @@ function buildFullReminder(path, text, digest, options = {}) {
     '',
     text,
   ]
-  if (options.answerFirst === true) lines.push('', ANSWER_FIRST_RULE)
+  const rule = answerFirstRuleFor(options)
+  if (rule !== '') lines.push('', rule)
   lines.push('</system-reminder>')
   return reminderMessage(lines.join('\n'), { full: true, digest, path })
 }
@@ -90,7 +116,8 @@ function buildShortReminder(path, digest, options = {}) {
     '<system-reminder>',
     '【全局约束提醒】继续遵守本会话已加载的全局约束（来源：' + path + '，版本 ' + digest.slice(0, 12) + '）。动手前先按约束检查；若与本轮用户指令冲突，以用户本轮明确指令为准。',
   ]
-  if (options.answerFirst === true) lines.push('', ANSWER_FIRST_RULE)
+  const rule = answerFirstRuleFor(options)
+  if (rule !== '') lines.push('', rule)
   lines.push('</system-reminder>')
   return reminderMessage(lines.join('\n'), { full: false, digest, path })
 }
@@ -191,11 +218,12 @@ function registerReminder(ctx, config = {}) {
     // 运行时去重：DSH 内置或其他插件已经注入了同一份 AGENTS.md 时，不再追加提醒，避免重复占 token。
     if (alreadyCovered(agent, decision.messages, constraintsPath, text)) return decision
     const digest = digestOf(text)
-    // 可选「答案先行 / 精简输出」：打开后追加；AGENTS.md 已写同一段规则时不重复追加。
-    const answerFirst = readSettings(settingsPath).answerFirst === true && !text.includes(ANSWER_FIRST_TITLE)
+    // 可选「答案先行 / 精简输出」档位：off 不追加；AGENTS.md 已写同一段规则时不重复追加。
+    const style = readSettings(settingsPath).answerFirstStyle
+    const answerFirstStyle = style !== 'off' && !text.includes('【答案先行 / 精简输出') ? style : 'off'
     const reminder = fullReminderVisible(agent, digest)
-      ? buildShortReminder(constraintsPath, digest, { answerFirst })
-      : buildFullReminder(constraintsPath, text, digest, { answerFirst })
+      ? buildShortReminder(constraintsPath, digest, { answerFirstStyle })
+      : buildFullReminder(constraintsPath, text, digest, { answerFirstStyle })
     return { ...decision, messages: decision.messages.concat(reminder) }
   })
 }
@@ -243,7 +271,22 @@ async function handleSettings(request, path = resolveSettingsPath()) {
   let changed = false
   if (body?.answerFirst !== undefined) {
     if (typeof body.answerFirst !== 'boolean') return json(400, { ok: false, message: 'answerFirst must be a boolean' })
-    next.answerFirst = body.answerFirst
+    next.answerFirstStyle = body.answerFirst ? 'concise' : 'off'
+    changed = true
+  }
+  if (body?.answerFirstStyle !== undefined) {
+    if (!ANSWER_FIRST_STYLES.includes(body.answerFirstStyle)) return json(400, { ok: false, message: 'answerFirstStyle must be off, concise, caveman or ultracave' })
+    next.answerFirstStyle = body.answerFirstStyle
+    changed = true
+  }
+  if (body?.contextSlim !== undefined) {
+    if (typeof body.contextSlim !== 'boolean') return json(400, { ok: false, message: 'contextSlim must be a boolean' })
+    next.contextSlim = body.contextSlim
+    changed = true
+  }
+  if (body?.contextSlimMaxBytes !== undefined) {
+    if (typeof body.contextSlimMaxBytes !== 'number' || !Number.isFinite(body.contextSlimMaxBytes) || body.contextSlimMaxBytes <= 0) return json(400, { ok: false, message: 'contextSlimMaxBytes must be a positive number' })
+    next.contextSlimMaxBytes = Math.floor(body.contextSlimMaxBytes)
     changed = true
   }
   if (body?.skillRouter !== undefined) {
@@ -264,183 +307,6 @@ async function handleSettings(request, path = resolveSettingsPath()) {
   }
   return json(200, { ok: true, ...readSettings(path) })
 }
-
-// ─── session deletion (merged from dsh-session-clean-delete) ───
-
-/** Declare a Remote method without decorators: V8 decorators are off here, so reuse the shipped helper. */
-function declareRemote(Proto, method) {
-  const initializers = []
-  Remote(method)(void 0, {
-    name: method,
-    static: false,
-    private: false,
-    addInitializer(initializer) { initializers.push(initializer) },
-  })
-  if (initializers.length !== 1) throw new Error(`session-delete: cannot declare Remote method '${method}'`)
-  initializers[0].call(Object.create(Proto.prototype))
-}
-
-function sessionIdOf(request) {
-  const sessionId = request?.sessionId
-  if (typeof sessionId !== 'string' || !SESSION_ID.test(sessionId)) {
-    throw new RemoteError('delete/invalid-request', 'a session id must be transport-safe: letters, digits, `_`, `$`, `.` and `-`, starting with a letter or digit', {
-      sessionId: typeof sessionId === 'string' ? sessionId : null,
-    })
-  }
-  return sessionId
-}
-
-async function pathExists(path) {
-  try {
-    await stat(path)
-    return true
-  } catch (error) {
-    if (error?.code === 'ENOENT') return false
-    throw error
-  }
-}
-
-function activityEntry(entry) {
-  return {
-    kind: String(entry?.kind ?? 'other'),
-    items: (entry?.items ?? []).map(item => ({
-      id: String(item?.id ?? ''),
-      label: typeof item?.label === 'string' ? item.label : null,
-    })),
-  }
-}
-
-class SessionDeleteService extends TypertRemoteService {
-  static inject = ['sessionPersistence', 'sessions', 'storageDomain']
-
-  constructor(ctx) {
-    super(ctx, 'sessionDelete')
-  }
-
-  /** What deleting one session would destroy: cwd, log size, whether live, and reportable activity. */
-  async describe(request) {
-    const sessionId = sessionIdOf(request)
-    const stored = await this.ctx.sessionPersistence.stat(sessionId)
-    const live = this.ctx.sessions.get(sessionId)
-    if (stored === undefined && live === undefined) {
-      throw new RemoteError('session/not-found', `no session '${sessionId}'`, { sessionId })
-    }
-    const activity = await this.ctx.waterfall('workspace/session-activity', { sessionId }, () => Promise.resolve([]))
-    return {
-      sessionId,
-      live: live !== undefined,
-      cwd: stored?.header?.cwd ?? live?.header?.cwd ?? null,
-      sizeBytes: typeof stored?.sizeBytes === 'number' ? stored.sizeBytes : null,
-      activity: [...activity].map(activityEntry),
-    }
-  }
-
-  /** Permanently remove one session: stop work, unlink log and checkpoint, release registries. */
-  async deleteSession(request) {
-    const sessionId = sessionIdOf(request)
-    const live = this.ctx.sessions.get(sessionId)
-    const stored = live === undefined ? await this.ctx.sessionPersistence.stat(sessionId) : void 0
-    if (live === undefined && stored === undefined) {
-      throw new RemoteError('session/not-found', `no session '${sessionId}'`, { sessionId })
-    }
-
-    // Archive first so a wake induced by stopping work is already gated; drop it in release().
-    const registry = this.ctx.get('workspaceRegistry')
-    try {
-      await registry?.archiveSession(sessionId, { stopActivity: true })
-    } catch (error) {
-      this.ctx.logger.warn(`session-delete: could not archive '${sessionId}' before deleting it: ${String(error)}`)
-    }
-
-    // Stop running turns, subagent descendants, jobs and reminders bound to this session.
-    await this.ctx.parallel('workspace/session-stop', { sessionId })
-
-    if (live !== undefined) {
-      try {
-        await this.ctx.sessions.flush(live)
-      } catch (error) {
-        this.ctx.logger.warn(`session-delete: flushing live session '${sessionId}' failed: ${String(error)}`)
-      }
-    }
-
-    const header = stored?.header ?? live?.header
-    const removed = {
-      log: header === undefined ? false : await this.removeLog(header),
-      projectionCache: await this.removeProjectionCache(sessionId),
-    }
-    await this.release(sessionId)
-    return { sessionId, deleted: removed.log || removed.projectionCache, removed }
-  }
-
-  /** Take a deleted id out of every registry that would keep listing it. */
-  async release(sessionId) {
-    // Agent first, then the session: with the session gone agent/disposed cannot re-publish a row.
-    this.detachLive(this.ctx.get('agents'), sessionId)
-    this.detachLive(this.ctx.sessions, sessionId)
-
-    const registry = this.ctx.get('workspaceRegistry')
-    try {
-      await registry?.unarchiveSession(sessionId)
-    } catch (error) {
-      this.ctx.logger.warn(`session-delete: could not drop the archive entry for '${sessionId}': ${String(error)}`)
-    }
-
-    for (const workspace of registry?.list?.() ?? []) {
-      if (!workspace.sessionIds.includes(sessionId)) continue
-      try {
-        await workspace.detachSession(sessionId)
-      } catch (error) {
-        this.ctx.logger.warn(`session-delete: could not detach '${sessionId}' from workspace '${workspace.id}': ${String(error)}`)
-      }
-    }
-  }
-
-  /** Remove one live entry through `detachEntered`, the teardown that emits the paired disposal event. */
-  detachLive(service, sessionId) {
-    if (service === void 0) return
-    const entry = service.store?.get?.(sessionId)
-    if (entry === void 0) return
-    if (typeof service.detachEntered !== 'function') {
-      this.ctx.logger.warn(`session-delete: live registry for '${sessionId}' has no detach entry point, so the session may be listed again`)
-      return
-    }
-    try {
-      service.detachEntered(entry)
-    } catch (error) {
-      this.ctx.logger.warn(`session-delete: detaching live '${sessionId}' failed: ${String(error)}`)
-    }
-  }
-
-  /** Unlink one session's whole directory (path from the store's own `locate`) and verify it is gone. */
-  async removeLog(header) {
-    const persistence = this.ctx.sessionPersistence
-    if (typeof persistence.locate !== 'function') {
-      throw new RemoteError('delete/unsupported', "this deployment's session store cannot locate artifacts, so a permanent delete is unavailable")
-    }
-    const logPath = persistence.locate(header).path
-    const existed = await pathExists(logPath)
-    await rm(dirname(logPath), { recursive: true, force: true })
-    if (await pathExists(logPath)) {
-      throw new RemoteError('delete/failed', `the session log is still on disk after deletion: ${logPath}`, { sessionId: header.id })
-    }
-    return existed
-  }
-
-  /** Drop the projection checkpoint through the already-open storage domain. */
-  async removeProjectionCache(sessionId) {
-    try {
-      const domain = this.ctx.get('storageDomain')?.get(PROJECTION_CACHE_DOMAIN)
-      if (domain === void 0) return false
-      return await domain.table('sessions').delete(sessionId)
-    } catch (error) {
-      this.ctx.logger.warn(`session-delete: projection checkpoint for '${sessionId}' survived: ${String(error)}`)
-      return false
-    }
-  }
-}
-
-declareRemote(SessionDeleteService, 'describe')
-declareRemote(SessionDeleteService, 'deleteSession')
 
 /** Defaults from upstream HarnessMM 0.1.7 (adapted for DSH 0.3.0-rc.2). */
 const HARNESSMM_DEFAULTS = {
@@ -480,9 +346,8 @@ function mountHarnessMM(ctx, config) {
 }
 
 export function apply(ctx, config = {}) {
-  // Session delete service; its own inject waits for missing services instead of failing.
-  ctx.plugin(SessionDeleteService)
   registerReminder(ctx, config)
+  try { registerContextSlim(ctx, config) } catch (error) { ctx.logger?.warn?.('[dsh-ux-boost] context slim failed: ' + String(error?.stack || error)) }
   mountHarnessMM(ctx, config)
   try { registerSkillRouter(ctx, config) } catch (error) { ctx.logger?.warn?.('[dsh-ux-boost] skill router failed: ' + String(error?.stack || error)) }
   try { registerSkillFindTool(ctx) } catch (error) { ctx.logger?.warn?.('[dsh-ux-boost] skill_find failed: ' + String(error?.stack || error)) }
@@ -519,10 +384,11 @@ export function apply(ctx, config = {}) {
 }
 
 export {
-  SessionDeleteService, HARNESSMM_DEFAULTS, mountHarnessMM,
+  HARNESSMM_DEFAULTS, mountHarnessMM,
   readConstraints, digestOf, buildFullReminder, buildShortReminder, fullReminderVisible,
   readPinsFile, writePinsFile, resolveConstraintsPath, resolvePinsPath, registerReminder, alreadyCovered,
-  ANSWER_FIRST_RULE, ANSWER_FIRST_TITLE, readSettings, writeSettings, resolveSettingsPath, handleSettings,
+  ANSWER_FIRST_RULE, ANSWER_FIRST_TITLE, ANSWER_FIRST_RULES, ANSWER_FIRST_TITLES, ANSWER_FIRST_STYLES, answerFirstRuleFor, readSettings, writeSettings, resolveSettingsPath, handleSettings,
+  registerContextSlim, contextTextOf, contextSha, saveContextOutput, searchContextStore, buildContextSlimSummary, CONTEXT_SLIM_DEFAULT_MAX_BYTES, resolveContextStoreDir,
   SKILL_ROUTE_KIND, SKILL_AUTO_KIND, SKILL_TEST_ROUTE, registerSkillRouter, registerSkillFindTool, handleSkillRouterTest,
   buildSkillSuggestion, buildSkillAutoMessage, readHiddenSkillNames, messageText,
 }

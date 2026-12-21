@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "体验优化",
-    "description": "全局约束提醒；侧栏置顶；会话永久删除；设置页折叠；模型渠道合并；Skill 路由（仅提醒/自动加载）；答案先行 / 精简输出（可选，默认关闭）；需先安装 AnySearch 插件（@anysearch/anysearch-dsh）。"
+    "description": "全局约束提醒；侧栏置顶；设置页折叠；模型渠道合并；Skill 路由（仅提醒/自动加载）；答案先行 / 精简输出（off/concise/caveman/ultracave）；大输出瘦身（可选，默认关闭）；需先安装 AnySearch 插件（@anysearch/anysearch-dsh）。"
   }
 }

@@ -2,19 +2,20 @@
 
 一个 DSH 插件包（单文件夹；原 9 个文件 + `harnessmm/` 子目录，并入 HarnessMM 核心）：
 
-- `index.js` — Host：全局约束提醒 + 侧栏置顶持久化接口 + 会话永久删除服务
-- `client.js` — Web 客户端：置顶策略 + 会话菜单“删除会话”与确认框 + 设置页折叠与约束编辑
+- `index.js` — Host：全局约束提醒 + 侧栏置顶持久化接口
+- `client.js` — Web 客户端：置顶策略 + 设置页折叠与约束编辑
+- `context-slim.mjs` — Host：大输出瘦身（context-store + ctx_search）
 - `package.json`、`cordis.patch.yml`、`locale/zh.json`、`locale/en.json`、`icon.svg`、`README.md`、`test.mjs`
 
 ## 功能
 
 1. **全局约束提醒**：每条消息自动附上 `$DSH_HOME/AGENTS.md`（默认 `~/.dsh/AGENTS.md`）的最新内容；DSH 已内置注入时自动跳过；约束随时改，下一条消息就生效。
 2. **侧栏置顶管理**：左侧栏“更多”菜单里固定或取消入口；首次启用时取消除“插件”与“更多”外的全部置顶；之后手动置顶/取消置顶会被记住，重启保持。
-3. **会话永久删除**（合并自 dsh-session-clean-delete）：左侧栏会话“…”→“删除会话”，确认框显示会话名、日志大小、是否仍打开及正在运行的工作；确认后永久删除，不可撤销。
-4. **设置页折叠**：在“设置 → 体验优化”勾选要折叠的设置项（含“体验优化”自己），列表随已安装插件动态更新并按名字排序，收进侧栏底部“折叠项（N）”可展开。
-5. **模型渠道合并**：模型选择菜单里同名/相似名模型合并成一行，第一级只显示模型名称；鼠标悬停展开渠道面板（不显示 DeepSeek 账号），渠道标签用渠道显示名（如 `CodeArts`）而不是数字后缀，点击即可切换模型。
-6. **答案先行 / 精简输出**（可选，默认关闭）：设置 → 体验优化 → “答案先行 / 精简输出”开关。开启后每条消息的约束提醒末尾追加一小段中文规则（先给结论、少套话、列表精简、结尾给下一步）；不改 `~/.dsh/AGENTS.md`，已写同一段规则时不重复追加。状态在 `$DSH_HOME/storages/dsh-ux-boost/settings.json` 的 `answerFirst` 字段（`/api/dsh-ux-boost/settings` 读写）。
-7. **Skill 路由**：设置 → 体验优化 → 「Skill 路由」三档：关闭 / 仅提醒（默认）/ 自动加载（最多 1–2 个，可调）。从 DSH skill 注册表建轻量索引（名称、用途、whenToUse、触发词、来源、路径，不含正文），按消息确定性匹配（明确 skill 名 > 触发词/描述词重合）；仅提醒 = 强匹配时在消息后追加「Skill 路由 · 建议」，自动加载 = 高置信度时注入 skill 内容、被压掉后下一轮重新评估；显式搜索用 `skill_find` 工具。状态在 `settings.json` 的 `skillRouter`（off|suggest|auto）与 `skillRouterMax`（1|2）。
+3. **设置页折叠**：在“设置 → 体验优化”勾选要折叠的设置项（含“体验优化”自己），列表随已安装插件动态更新并按名字排序，收进侧栏底部“折叠项（N）”可展开。
+4. **模型渠道合并**：模型选择菜单里同名/相似名模型合并成一行，第一级只显示模型名称；鼠标悬停展开渠道面板（不显示 DeepSeek 账号），渠道标签用渠道显示名（如 `CodeArts`）而不是数字后缀，点击即可切换模型。
+5. **答案先行 / 精简输出**（可选，默认 `off`）：设置 → 体验优化 → 「答案先行 / 精简输出档位」四档：`off` / `concise`（原规则）/ `caveman` / `ultracave`。在每条消息的约束提醒末尾追加对应规则（caveman / ultracave 按 Say less 要点：先答后因、一句一个意思、≤20 词；not/never/no/only 不能省，数字和单位要准，代码/命令/路径/报错逐字原样，不寒暄不预告，安全/不可逆/用户困惑时说完整句；不改用户的 prompt）；不改 `~/.dsh/AGENTS.md`，已写同一段规则时不重复追加。状态在 `$DSH_HOME/storages/dsh-ux-boost/settings.json` 的 `answerFirstStyle` 字段（`/api/dsh-ux-boost/settings` 读写；旧布尔 `answerFirst` true→concise、false→off 兼容）。
+6. **Skill 路由**：设置 → 体验优化 → 「Skill 路由」三档：关闭 / 仅提醒（默认）/ 自动加载（最多 1–2 个，可调）。从 DSH skill 注册表建轻量索引（名称、用途、whenToUse、触发词、来源、路径，不含正文），按消息确定性匹配（明确 skill 名 > 触发词/描述词重合）；仅提醒 = 强匹配时在消息后追加「Skill 路由 · 建议」，自动加载 = 高置信度时注入 skill 内容、被压掉后下一轮重新评估；显式搜索用 `skill_find` 工具。状态在 `settings.json` 的 `skillRouter`（off|suggest|auto）与 `skillRouterMax`（1|2）。
+7. **大输出瘦身**（可选，默认关闭）：设置 → 体验优化 → 开关与阈值（`contextSlim` / `contextSlimMaxBytes`，默认 32768）。用 `tools/post-execute` 拦单个工具结果：超过阈值时原文按内容 sha 存到 `$DSH_HOME/storages/dsh-ux-boost/context-store/`，返回给模型的结果换成前 40 行摘要 + 文件路径 + 用 `ctx_search` 搜全文的提示。只读工具 `ctx_search` 用 `node:sqlite` FTS5 搜已存内容；`ctx.systemPrompt.section()` 告诉模型何时调用；注册用 `ctx.effect` 返回 cleanup。只做上述三步，不做 sandbox / Code Mode / 压缩恢复。
 
 ## 第三方插件依赖
 
@@ -49,7 +50,7 @@
 - 只读取约束文件，不改写；文件不存在或读取失败时静默跳过。
 - 子代理会话不重复注入提醒。
 - 置顶管理不改任何会话，不影响“插件”“更多”两个固定入口。
-- 会话删除不可撤销，无回收站；运行中的工作会先被停止。
+- 大输出瘦身关闭时不做任何拦截；context-store 的原文文件按内容 sha256 命名，只保存在本机。
 
 ## 测试
 

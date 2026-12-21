@@ -4,8 +4,6 @@
  * 1. Sidebar panel pin policy: on first enable unpin every customizable panel
  *    (plugins and the More menu are fixed); afterwards remember manual pins in
  *    /api/dsh-ux-boost/pins, with localStorage as a fallback.
- * 2. Session deletion UI (merged from dsh-session-clean-delete): a “删除会话”
- *    row-menu item and the confirmation dialog over shell.overlay.
  */
 window.__ModuleLoader__.load({
   id: '@local/dsh-ux-boost',
@@ -18,7 +16,6 @@ window.__ModuleLoader__.load({
     const SETTINGS_ROUTE = '/api/dsh-ux-boost/settings'
     const SKILL_TEST_ROUTE = '/api/dsh-ux-boost/skill-router'
     const STORAGE_KEY = 'dsh-ux-boost.pins.v1'
-    const DELETE_NS = 'uxBoostSessionDelete'
 
     // ─── pin policy ───
 
@@ -206,246 +203,6 @@ window.__ModuleLoader__.load({
       }, 'dsh-ux-boost: sidebar pin policy')
     }
 
-    // ─── session deletion UI (merged from dsh-session-clean-delete) ───
-
-    const zh = {
-      'menu.delete': '删除会话',
-      'dialog.title': '永久删除会话？',
-      'dialog.desc': '将永久删除“{title}”的会话记录及其派生数据。此操作无法撤销，也不会放入回收站。',
-      'dialog.loading': '正在读取会话信息…',
-      'dialog.live': '该会话当前仍在本机打开中；删除后无法再打开或恢复。',
-      'dialog.stop': '正在运行的工作会先被停止，与该会话绑定的提醒也会一并删除。',
-      'dialog.reminders': '将一并删除 {n} 个提醒。',
-      'dialog.size': '会话日志约 {size}。',
-      'activity.aria': '将被一并删除的内容',
-      'activity.turn.one': '{n} 个进行中的轮次',
-      'activity.turn.other': '{n} 个进行中的轮次',
-      'activity.subagent.one': '{names}',
-      'activity.subagent.other': '{names}',
-      'activity.job.one': '{names}',
-      'activity.job.other': '{names}',
-      'activity.schedule.one': '{names}',
-      'activity.schedule.other': '{names}',
-      'activity.other': '{n} 项其他活动',
-      'close': '关闭',
-      'cancel': '取消',
-      'confirm': '永久删除',
-      'pending': '正在删除…',
-      'failed': '删除失败',
-    }
-
-    const en = {
-      'menu.delete': 'Delete session',
-      'dialog.title': 'Permanently delete this session?',
-      'dialog.desc': '“{title}” and its derived data are removed for good. This cannot be undone and nothing goes to a trash folder.',
-      'dialog.loading': 'Reading session details…',
-      'dialog.live': 'This session is still open on this machine. It cannot be reopened or restored afterwards.',
-      'dialog.stop': 'Any running work is stopped first, and reminders bound to the session are deleted with it.',
-      'dialog.reminders': '{n} reminder will be deleted with it.',
-      'dialog.size': 'The session log is about {size}.',
-      'activity.aria': 'What else this removes',
-      'activity.turn.one': '{n} turn in progress',
-      'activity.turn.other': '{n} turns in progress',
-      'activity.subagent.one': '{names}',
-      'activity.subagent.other': '{names}',
-      'activity.job.one': '{names}',
-      'activity.job.other': '{names}',
-      'activity.schedule.one': '{names}',
-      'activity.schedule.other': '{names}',
-      'activity.other': '{n} other activity',
-      'close': 'Close',
-      'cancel': 'Cancel',
-      'confirm': 'Delete permanently',
-      'pending': 'Deleting…',
-      'failed': 'Deletion failed',
-    }
-
-    /** Tiny observable store for the pending delete request. */
-    function createStore(initial) {
-      let value = initial
-      const listeners = new Set()
-      return {
-        getSnapshot: () => value,
-        subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener) } },
-        set(next) { value = next; for (const listener of [...listeners]) listener() },
-      }
-    }
-
-    /** Call one `sessionDelete` host method over /api RPC and unwrap the result envelope. */
-    async function callHost(ctx, method, request) {
-      const result = await ctx.connection.rpc.call('/api', `sessionDelete/${method}`, { args: { request } })
-      if (!result.ok) {
-        const failure = new Error(result.error?.message ?? `the host refused sessionDelete/${method}`)
-        failure.code = result.error?.code
-        throw failure
-      }
-      return result.value
-    }
-
-    function formatSize(bytes) {
-      if (bytes < 1024) return `${bytes} B`
-      const units = ['KB', 'MB', 'GB']
-      let value = bytes / 1024
-      let unit = 0
-      while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1 }
-      return `${value >= 10 ? value.toFixed(0) : value.toFixed(1)} ${units[unit]}`
-    }
-
-    function DeleteSessionMenuItem(props) {
-      const { sessionId, displayTitle, useMenuOpenState, requestSessionDelete, t } = props
-      const [, setMenuOpen] = useMenuOpenState()
-      return React.createElement(Primitives.MenuItemButton, {
-        icon: React.createElement(Primitives.IconTrashOutlineRegular, { size: 14 }),
-        danger: true,
-        separatorBefore: true,
-        onSelect: (event) => {
-          try {
-            const rect = event?.currentTarget?.getBoundingClientRect?.()
-            if (rect && (rect.width || rect.height)) { deleteAnchor.x = rect.left; deleteAnchor.y = rect.bottom }
-            else if (event?.clientX != null) { deleteAnchor.x = event.clientX; deleteAnchor.y = event.clientY }
-            else if (typeof window !== 'undefined') { deleteAnchor.x = Math.round(window.innerWidth / 2 - 134); deleteAnchor.y = 120 }
-          } catch { /* 锚点失败就用默认位置 */ }
-          setMenuOpen(false)
-          requestSessionDelete({ sessionId, displayTitle })
-        },
-      }, t('menu.delete'))
-    }
-
-    /** One activity family as one line; unknown kinds fall through to a generic count. */
-    function activityLine(entry, t) {
-      const n = entry.items.length
-      const names = entry.items.map(item => item.label ?? item.id).join(', ')
-      if (!['turn', 'subagent', 'job', 'schedule'].includes(entry.kind)) return t('activity.other', { n })
-      const plural = n === 1 ? 'one' : 'other'
-      if (entry.kind === 'turn') return t(`activity.turn.${plural}`, { n, names })
-      return t(`activity.${entry.kind}.${plural}`, { n, names })
-    }
-
-    /** The lightweight confirmation card: a small popover near the session row. */
-    const deleteAnchor = { x: 0, y: 0 }
-    function DeleteSessionForm(props) {
-      const { request, describeSession, deleteSession, onSettle, t } = props
-      const [details, setDetails] = React.useState(null)
-      const [loadError, setLoadError] = React.useState(null)
-      const [deleting, setDeleting] = React.useState(false)
-      const [error, setError] = React.useState(null)
-      const cardRef = React.useRef(null)
-      React.useEffect(() => {
-        let live = true
-        describeSession(request.sessionId).then((described) => {
-          if (live) setDetails(described)
-        }).catch((reason) => {
-          if (live) setLoadError(reason instanceof Error ? reason.message : String(reason))
-        })
-        return () => { live = false }
-      }, [request.sessionId])
-      React.useEffect(() => {
-        const onKey = (event) => { if (event.key === 'Escape') { event.stopPropagation(); if (!deleting) onSettle() } }
-        const onDown = (event) => { if (cardRef.current && !cardRef.current.contains(event.target)) onSettle() }
-        document.addEventListener('keydown', onKey, true)
-        document.addEventListener('pointerdown', onDown, true)
-        return () => { document.removeEventListener('keydown', onKey, true); document.removeEventListener('pointerdown', onDown, true) }
-      }, [deleting])
-      const close = () => { if (!deleting) onSettle() }
-      const confirm = () => {
-        if (deleting) return
-        setDeleting(true)
-        setError(null)
-        deleteSession(request.sessionId).then(() => onSettle()).catch((reason) => {
-          setDeleting(false)
-          setError(reason instanceof Error ? reason.message : String(reason))
-        })
-      }
-      const active = (details?.activity ?? []).filter(entry => entry.items.length > 0)
-      const reminders = active
-        .filter(entry => entry.kind === 'schedule')
-        .reduce((sum, entry) => sum + entry.items.length, 0)
-      const metaBits = []
-      if (details?.live) metaBits.push(t('dialog.live'))
-      if (reminders > 0) metaBits.push(t('dialog.reminders', { n: reminders }))
-
-      const width = 268
-      let left = deleteAnchor.x + 8
-      let top = deleteAnchor.y + 8
-      if (typeof window !== 'undefined') {
-        if (left + width > window.innerWidth - 8) left = Math.max(8, window.innerWidth - width - 8)
-        if (top + 140 > window.innerHeight - 8) top = Math.max(8, deleteAnchor.y - 132)
-      }
-      const smallButton = (label, onClick, color) => React.createElement('button', {
-        type: 'button', disabled: deleting, onClick,
-        style: { padding: '4px 10px', borderRadius: 6, border: '0.5px solid var(--dsw-alias-border-l2, rgba(0,0,0,.12))', background: 'transparent', color: color || 'var(--dsw-alias-label-primary, #1f2328)', fontSize: 12, lineHeight: '18px', cursor: 'pointer' },
-      }, label)
-
-      return React.createElement('div', {
-        ref: cardRef,
-        role: 'dialog', 'aria-modal': 'false', 'aria-label': t('dialog.title'),
-        'data-uxboost-delete-card': '',
-        onClick: (event) => event.stopPropagation(),
-        style: { position: 'fixed', zIndex: 2147483, left: left + 'px', top: top + 'px', width: width + 'px', boxSizing: 'border-box', padding: '10px 12px', borderRadius: 12, background: 'var(--dsw-alias-bg-layer-2, #fff)', color: 'var(--dsw-alias-label-primary, #1f2328)', border: '0.5px solid var(--dsw-alias-border-l2, rgba(0,0,0,.12))', boxShadow: '0 8px 24px rgba(0,0,0,.18)', font: '12px/1.45 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif' },
-      },
-        React.createElement('div', { style: { fontSize: 13, fontWeight: 500, marginBottom: 4 } }, t('dialog.title')),
-        React.createElement('div', { style: { color: 'var(--dsw-alias-label-tertiary, #8a8f98)', fontSize: 12, marginBottom: 6 } }, t('dialog.desc', { title: request.displayTitle })),
-        metaBits.length > 0 && React.createElement('div', { style: { color: 'var(--dsw-alias-label-tertiary, #8a8f98)', fontSize: 11, marginBottom: 6 } }, metaBits.join(' · ')),
-        details === null && loadError === null && React.createElement('div', { role: 'status', style: { fontSize: 11, color: 'var(--dsw-alias-label-tertiary, #8a8f98)' } }, t('dialog.loading')),
-        (error ?? loadError) !== null && React.createElement('div', { role: 'alert', style: { fontSize: 11, color: 'var(--dsw-alias-danger, #d93025)' } }, t('failed') + ': ' + (error ?? loadError)),
-        React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 6, marginTop: 8 } },
-          smallButton(t('cancel'), close),
-          smallButton(deleting ? t('pending') : t('confirm'), confirm, 'var(--dsw-alias-danger, #d93025)'),
-        ),
-      )
-    }
-
-    /** The `shell.overlay` entry: nothing without a request, otherwise one dialog per request. */
-    function DeleteSessionDialog(props) {
-      const { useDeleteRequest, settleDeleteRequest, describeSession, deleteSession, t } = props
-      const request = useDeleteRequest((pending) => pending)
-      if (request === null) return null
-      return React.createElement(DeleteSessionForm, {
-        key: request.sessionId,
-        request, describeSession, deleteSession, onSettle: settleDeleteRequest, t,
-      })
-    }
-
-    function applySessionDelete(ctx) {
-      const deleteRequest = createStore(null)
-      /** Ids this page deleted, re-retired after each refresh until the Host agrees. */
-      const retired = new Set()
-      ctx.effect(() => ctx.locale.register(DELETE_NS, { zh, en }), 'dsh-ux-boost: session delete dictionaries')
-
-      const menuInjected = () => ({
-        hooks: { deleteRequest },
-        requestSessionDelete: (request) => deleteRequest.set(request),
-      })
-      const dialogInjected = () => ({
-        hooks: { deleteRequest },
-        settleDeleteRequest: () => deleteRequest.set(null),
-        describeSession: (sessionId) => callHost(ctx, 'describe', { sessionId }),
-        deleteSession: async (sessionId) => {
-          const result = await callHost(ctx, 'deleteSession', { sessionId })
-          retired.add(sessionId)
-          const sessions = ctx.get('sessions')
-          await sessions?.refresh()
-          for (const id of retired) sessions?.handleSessionRemoved(id)
-          return result
-        },
-      })
-
-      ctx.slots.inject('sidebar.workspaces.session.menu.item', () => ctx.slots.register({
-        name: 'sidebar.workspaces.session.menu.item',
-        id: 'dsh-ux-boost-session-delete',
-        order: 500,
-        locale: DELETE_NS,
-        inject: menuInjected,
-      }, DeleteSessionMenuItem))
-
-      ctx.slots.inject('shell.overlay', () => ctx.slots.register({
-        name: 'shell.overlay',
-        id: 'dsh-ux-boost-session-delete',
-        locale: DELETE_NS,
-        inject: dialogInjected,
-      }, DeleteSessionDialog))
-    }
-
     // ─── settings page folding + settings page ───
     // 设置侧栏按用户选择折叠任意设置项；开关、功能说明和全局约束编辑都在「设置 → 体验优化」。
 
@@ -503,11 +260,10 @@ window.__ModuleLoader__.load({
       const zh = {
         nav: '体验优化',
         title: '体验优化',
-        features: '全局约束提醒 · 侧栏置顶管理 · 会话永久删除 · 设置页折叠 · 模型渠道合并 · HarnessMM 受守卫工具复用与自我改进 · 答案先行 / 精简输出（可选）',
+        features: '全局约束提醒 · 侧栏置顶管理 · 设置页折叠 · 模型渠道合并 · HarnessMM 受守卫工具复用与自我改进 · 答案先行 / 精简输出（可选） · 大输出瘦身（可选）',
         usageTitle: '功能与入口',
         usageConstraints: '全局约束提醒：每条消息自动附上 ~/.dsh/AGENTS.md；DSH 已内置注入时自动跳过。',
         usagePins: '侧栏置顶管理：左侧栏“更多”菜单里固定或取消入口，重启后保持。',
-        usageDelete: '会话永久删除：左侧栏会话行右侧“…”→“删除会话”，出现贴近行的小确认卡片，确认后永久删除。',
         usageFold: '设置页折叠：在本页勾选要折叠的设置项，收进侧栏底部“折叠项”；还可用“打开设置时默认打开”选择进入设置时首先显示哪一页。',
         usageModels: '模型渠道合并：同名模型合并一行，模型名后显示渠道标签（如 CodeArts），不再显示模型上方的分组字样；悬停换渠道，不列 DeepSeek 账号。',
         foldTitle: '设置页折叠',
@@ -521,10 +277,20 @@ window.__ModuleLoader__.load({
         defaultOpen: '打开设置时默认打开',
         defaultOpenDesc: '选中一项，打开设置时直接进入该页；不选则跟随原生默认（第一项）。',
         defaultOpenNone: '跟随原生默认',
-        answerFirstTitle: '答案先行 / 精简输出',
-        answerFirst: '答案先行 / 精简输出',
-        answerFirstDesc: '开启后，每条消息的约束提醒末尾追加一小段中文规则：先给结论、少套话、列表精简、结尾给下一步。默认关闭。',
-        usageAnswerFirst: '答案先行 / 精简输出（可选，默认关闭）：打开后，每条消息的约束提醒末尾追加一段简短中文规则（先结论、少套话、列表 ≤5 项、给下一步）；不改 ~/.dsh/AGENTS.md。',
+        answerFirstTitle: '答案先行 / 精简输出档位',
+        answerFirst: '答案先行 / 精简输出档位',
+        answerFirstDesc: '选 off 不追加；concise 为原规则；caveman / ultracave 按 Say less 要点更短。只改助手回复风格，不改用户的 prompt。',
+        answerFirstOff: '关闭（off，默认）',
+        answerFirstConcise: 'concise（现有规则）',
+        answerFirstCaveman: 'caveman',
+        answerFirstUltracave: 'ultracave',
+        usageAnswerFirst: '答案先行 / 精简输出（可选，默认 off）：四档 off / concise / caveman / ultracave；在每条约束提醒末尾追加对应规则，不改 ~/.dsh/AGENTS.md。',
+        contextSlimTitle: '大输出瘦身',
+        contextSlim: '大输出瘦身',
+        contextSlimDesc: '开启后，超过阈值的工具结果原文存到 context-store，模型只看到前 40 行摘要、文件路径和 ctx_search 搜全文的提示。默认关闭。',
+        contextSlimMax: '阈值（字节）',
+        contextSlimMaxDesc: '单个工具结果超过这个字节数才瘦身（默认 32768 = 32 KB）。',
+        usageContextSlim: '大输出瘦身（可选，默认关闭）：超阈值工具结果的原文存到 $DSH_HOME/storages/dsh-ux-boost/context-store/，只把前 40 行摘要和路径给模型；只读工具 ctx_search（SQLite FTS5）搜全文。',
         skillRouterTitle: 'Skill 路由',
         skillRouterDesc: '不用记 skill 名字：按你这条消息的关键词，从本地 skill 目录里做确定性匹配（不调用模型）。',
         skillRouterMode: 'Skill 路由模式',
@@ -543,11 +309,10 @@ window.__ModuleLoader__.load({
       const en = {
         nav: 'UX Boost',
         title: 'UX Boost',
-        features: 'Global constraints reminder · Sidebar pin management · Permanent session delete · Settings folding · Model channel merge · HarnessMM guarded reuse and self-improvement · Answer first / terse output (optional)',
+        features: 'Global constraints reminder · Sidebar pin management · Settings folding · Model channel merge · HarnessMM guarded reuse and self-improvement · Answer first / terse output (optional) · Context slim (optional)',
         usageTitle: 'Features and entry points',
         usageConstraints: 'Global constraints reminder: every message appends ~/.dsh/AGENTS.md; skipped automatically when DSH already injects it.',
         usagePins: 'Sidebar pin management: pin or unpin entries from the sidebar “More” menu; kept across restarts.',
-        usageDelete: 'Permanent session delete: sidebar session row “…” → “Delete session”, then a small card next to the row asks you to confirm before deleting for good.',
         usageFold: 'Settings folding: tick entries here to fold them into the “Folded” group at the bottom of the sidebar; use “Open settings on” to choose the section shown first when settings opens.',
         usageModels: 'Model channel merge: same-name models merge into one row; a channel tag (e.g. CodeArts) follows the model name and provider group headings are hidden; hover to switch channels, no DeepSeek account entry.',
         foldTitle: 'Settings page folding',
@@ -561,10 +326,20 @@ window.__ModuleLoader__.load({
         defaultOpen: 'Open settings on',
         defaultOpenDesc: 'Pick the section to show first when settings opens; leave as native default to use the first item.',
         defaultOpenNone: 'Native default',
-        answerFirstTitle: 'Answer first / terse output',
-        answerFirst: 'Answer first / terse output',
-        answerFirstDesc: 'When on, each message’s constraints reminder ends with a short Chinese rule: lead with the conclusion, skip filler, keep lists short, end with a next step. Off by default.',
-        usageAnswerFirst: 'Answer first / terse output (optional, off by default): when enabled, each message’s constraints reminder ends with a short Chinese rule (conclusion first, no filler, lists ≤5, a next step); it does not change ~/.dsh/AGENTS.md.',
+        answerFirstTitle: 'Answer-first style',
+        answerFirst: 'Answer-first style',
+        answerFirstDesc: 'off adds nothing; concise is the original rule; caveman / ultracave follow the Say less points. Changes only the reply style, never the user’s prompt.',
+        answerFirstOff: 'Off (default)',
+        answerFirstConcise: 'concise (existing rule)',
+        answerFirstCaveman: 'caveman',
+        answerFirstUltracave: 'ultracave',
+        usageAnswerFirst: 'Answer-first / terse output (optional, default off): four styles off / concise / caveman / ultracave; appends the matching rule to each constraints reminder without changing ~/.dsh/AGENTS.md.',
+        contextSlimTitle: 'Context slim',
+        contextSlim: 'Context slim',
+        contextSlimDesc: 'When on, an oversized tool result is saved in context-store; the model sees only a first-40-lines summary, the file path and a ctx_search hint. Off by default.',
+        contextSlimMax: 'Threshold (bytes)',
+        contextSlimMaxDesc: 'A single tool result is slimmed only above this many bytes (default 32768 = 32 KB).',
+        usageContextSlim: 'Context slim (optional, off by default): oversized tool output goes to $DSH_HOME/storages/dsh-ux-boost/context-store/ and the model sees a first-40-lines summary plus path; read-only ctx_search (SQLite FTS5) searches the full text.',
         skillRouterTitle: 'Skill routing',
         skillRouterDesc: 'No need to remember skill names: deterministic keyword matching over the local skill index (no model call).',
         skillRouterMode: 'Skill routing mode',
@@ -741,8 +516,10 @@ window.__ModuleLoader__.load({
         const sections = entries().sort(byName)
         const foldedIds = foldedIdsFor(current, entries())
         void version
-        const [answerFirst, setAnswerFirst] = React.useState(null)
+        const [answerFirstStyle, setAnswerFirstStyle] = React.useState('off')
         const [answerFirstBusy, setAnswerFirstBusy] = React.useState(false)
+        const [contextSlim, setContextSlim] = React.useState(false)
+        const [contextSlimMaxBytes, setContextSlimMaxBytes] = React.useState(32768)
         const [skillRouter, setSkillRouter] = React.useState('suggest')
         const [skillRouterMax, setSkillRouterMax] = React.useState(2)
         const [skillTestQuery, setSkillTestQuery] = React.useState('')
@@ -753,7 +530,9 @@ window.__ModuleLoader__.load({
             .then(res => (res.ok ? res.json() : null))
             .then(data => {
               if (!alive || !data || data.ok !== true) return
-              setAnswerFirst(data.answerFirst === true)
+              setAnswerFirstStyle(typeof data.answerFirstStyle === 'string' ? data.answerFirstStyle : (data.answerFirst === true ? 'concise' : 'off'))
+              setContextSlim(data.contextSlim === true)
+              if (typeof data.contextSlimMaxBytes === 'number' && data.contextSlimMaxBytes > 0) setContextSlimMaxBytes(data.contextSlimMaxBytes)
               if (data.skillRouter) setSkillRouter(data.skillRouter)
               if (data.skillRouterMax === 1 || data.skillRouterMax === 2) setSkillRouterMax(data.skillRouterMax)
             })
@@ -777,13 +556,23 @@ window.__ModuleLoader__.load({
             .then(data => { if (data && data.ok === true) setSkillTestResult(data) })
             .catch(() => {})
         }
-        const toggleAnswerFirst = (next) => {
+        const saveAnswerFirstStyle = (next) => {
           setAnswerFirstBusy(true)
-          fetch(SETTINGS_ROUTE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ answerFirst: next }) })
+          setAnswerFirstStyle(next)
+          fetch(SETTINGS_ROUTE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ answerFirstStyle: next }) })
             .then(res => (res.ok ? res.json() : null))
-            .then(data => { if (data && data.ok === true) setAnswerFirst(data.answerFirst === true) })
+            .then(data => { if (data && data.ok === true) setAnswerFirstStyle(data.answerFirstStyle || 'off') })
             .catch(() => {})
             .then(() => setAnswerFirstBusy(false))
+        }
+        const saveContextSlim = (patch) => {
+          const next = { contextSlim, contextSlimMaxBytes, ...patch }
+          setContextSlim(next.contextSlim)
+          setContextSlimMaxBytes(next.contextSlimMaxBytes)
+          fetch(SETTINGS_ROUTE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ contextSlim: next.contextSlim, contextSlimMaxBytes: next.contextSlimMaxBytes }) })
+            .then(res => (res.ok ? res.json() : null))
+            .then(data => { if (data && data.ok === true) { setContextSlim(data.contextSlim === true); if (data.contextSlimMaxBytes > 0) setContextSlimMaxBytes(data.contextSlimMaxBytes) } })
+            .catch(() => {})
         }
         const toggleFold = (id, checked) => {
           const next = new Set(foldedIds)
@@ -797,7 +586,7 @@ window.__ModuleLoader__.load({
           React.createElement('h2', { style: { margin: '0 0 4px', fontSize: 18, lineHeight: '28px', fontWeight: 500, color: 'var(--dsw-alias-label-primary)' } }, t('title')),
           React.createElement('div', { style: { fontSize: 12, lineHeight: '18px', marginBottom: 8, color: 'var(--dsw-alias-label-tertiary, #8a8f98)' } }, t('features')),
           React.createElement('h3', { style: H3_STYLE }, t('usageTitle')),
-          ...['usageConstraints', 'usagePins', 'usageDelete', 'usageFold', 'usageModels', 'usageAnswerFirst', 'usageSkillRouter'].map((key) => React.createElement('div', { key, style: GUIDE_STYLE }, t(key))),
+          ...['usageConstraints', 'usagePins', 'usageFold', 'usageModels', 'usageAnswerFirst', 'usageContextSlim', 'usageSkillRouter'].map((key) => React.createElement('div', { key, style: GUIDE_STYLE }, t(key))),
           React.createElement('h3', { style: H3_STYLE }, t('foldTitle')),
           React.createElement('div', { style: ROW_STYLE },
             React.createElement('div', { style: TEXT_STYLE },
@@ -843,7 +632,38 @@ window.__ModuleLoader__.load({
               React.createElement('div', { style: TITLE_STYLE }, t('answerFirst')),
               React.createElement('div', { style: DESC_STYLE }, t('answerFirstDesc')),
             ),
-            makeSwitch(answerFirst === true, (next) => toggleAnswerFirst(next), t('answerFirst'), Boolean(answerFirstBusy)),
+            React.createElement('select', {
+              'aria-label': t('answerFirstTitle'),
+              value: answerFirstStyle,
+              disabled: Boolean(answerFirstBusy),
+              onChange: (event) => saveAnswerFirstStyle(event.target.value),
+              style: { minWidth: 160, padding: '4px 8px', borderRadius: 8, border: '0.5px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2, #fff)', color: 'var(--dsw-alias-label-primary)', fontSize: 13 },
+            },
+              React.createElement('option', { value: 'off' }, t('answerFirstOff')),
+              React.createElement('option', { value: 'concise' }, t('answerFirstConcise')),
+              React.createElement('option', { value: 'caveman' }, t('answerFirstCaveman')),
+              React.createElement('option', { value: 'ultracave' }, t('answerFirstUltracave')),
+            ),
+          ),
+          React.createElement('h3', { style: H3_STYLE }, t('contextSlimTitle')),
+          React.createElement('div', { style: ROW_STYLE },
+            React.createElement('div', { style: TEXT_STYLE },
+              React.createElement('div', { style: TITLE_STYLE }, t('contextSlim')),
+              React.createElement('div', { style: DESC_STYLE }, t('contextSlimDesc')),
+            ),
+            makeSwitch(contextSlim === true, (next) => saveContextSlim({ contextSlim: next }), t('contextSlim'), false),
+          ),
+          React.createElement('div', { style: ROW_STYLE },
+            React.createElement('div', { style: TEXT_STYLE },
+              React.createElement('div', { style: TITLE_STYLE }, t('contextSlimMax')),
+              React.createElement('div', { style: DESC_STYLE }, t('contextSlimMaxDesc')),
+            ),
+            React.createElement('input', {
+              type: 'number', min: 1, step: 1024, 'aria-label': t('contextSlimMax'),
+              value: contextSlimMaxBytes,
+              onChange: (event) => { const n = Number(event.target.value); if (Number.isFinite(n) && n > 0) saveContextSlim({ contextSlimMaxBytes: Math.floor(n) }) },
+              style: { width: 110, padding: '4px 8px', borderRadius: 8, border: '0.5px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2, #fff)', color: 'var(--dsw-alias-label-primary)', fontSize: 13 },
+            }),
           ),
           React.createElement('h3', { style: H3_STYLE }, t('skillRouterTitle')),
           React.createElement('div', { style: DESC_STYLE }, t('skillRouterDesc')),
@@ -1155,11 +975,10 @@ window.__ModuleLoader__.load({
 
     function apply(ctx) {
       applyPins(ctx)
-      try { applySessionDelete(ctx) } catch (error) { console.error('[dsh-ux-boost] session delete UI failed to register:', error) }
       try { applySettingsFold(ctx) } catch (error) { console.error('[dsh-ux-boost] settings fold failed to register:', error) }
       try { applyModelMerge(ctx) } catch (error) { console.error('[dsh-ux-boost] model merge failed to register:', error) }
     }
 
-    return { name: 'dsh-ux-boost', inject: ['slots', 'locale', 'connection'], apply, __test__: { loadFold, foldedIdsFor, mergeFoldPatch, byName, modelCleanName, modelBaseName, modelGroupKey, modelSuffix, groupModels, modelChannelTags, modelChannels } }
+    return { name: 'dsh-ux-boost', inject: ['slots', 'locale'], apply, __test__: { loadFold, foldedIdsFor, mergeFoldPatch, byName, modelCleanName, modelBaseName, modelGroupKey, modelSuffix, groupModels, modelChannelTags, modelChannels } }
   },
 })

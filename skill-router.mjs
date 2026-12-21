@@ -133,18 +133,40 @@ export const resolveSettingsPath = (config) => {
   return custom !== '' ? custom : join(resolveDshHome(), 'storages', 'dsh-ux-boost', 'settings.json')
 }
 
+export const ANSWER_FIRST_STYLES = ['off', 'concise', 'caveman', 'ultracave']
+export const CONTEXT_SLIM_DEFAULT_MAX_BYTES = 32 * 1024
+
+/** answerFirstStyle is the source of truth; legacy answerFirst booleans map true→concise / false→off. */
+export function normalizeAnswerFirstStyle(settings) {
+  if (ANSWER_FIRST_STYLES.includes(settings?.answerFirstStyle)) return settings.answerFirstStyle
+  return settings?.answerFirst === true ? 'concise' : 'off'
+}
+
+/** Context-slim switch (default off) and its byte threshold (default 32 KB). */
+export function normalizeContextSlim(settings) {
+  const n = Math.floor(Number(settings?.contextSlimMaxBytes))
+  return {
+    contextSlim: settings?.contextSlim === true,
+    contextSlimMaxBytes: Number.isFinite(n) && n > 0 ? n : CONTEXT_SLIM_DEFAULT_MAX_BYTES,
+  }
+}
+
 /** UX Boost 的可选设置；文件缺失或损坏时回落到默认（全部关闭）。 */
 export function readSettings(path) {
   try {
     const parsed = JSON.parse(readFileSync(path, 'utf8'))
-    return { answerFirst: parsed?.answerFirst === true, ...normalizeSkillRouter(parsed) }
-  } catch { return { answerFirst: false, ...normalizeSkillRouter(undefined) } }
+    const answerFirstStyle = normalizeAnswerFirstStyle(parsed)
+    return { answerFirstStyle, answerFirst: answerFirstStyle !== 'off', ...normalizeSkillRouter(parsed), ...normalizeContextSlim(parsed) }
+  } catch {
+    return { answerFirstStyle: 'off', answerFirst: false, ...normalizeSkillRouter(undefined), ...normalizeContextSlim(undefined) }
+  }
 }
 
 export function writeSettings(path, settings) {
   mkdirSync(dirname(path), { recursive: true })
   const tmp = path + '.' + process.pid + '.tmp'
-  writeFileSync(tmp, JSON.stringify({ version: 1, answerFirst: settings?.answerFirst === true, ...normalizeSkillRouter(settings) }, null, 2) + '\n', 'utf8')
+  const answerFirstStyle = normalizeAnswerFirstStyle(settings)
+  writeFileSync(tmp, JSON.stringify({ version: 1, answerFirstStyle, answerFirst: answerFirstStyle !== 'off', ...normalizeSkillRouter(settings), ...normalizeContextSlim(settings) }, null, 2) + '\n', 'utf8')
   renameSync(tmp, path)
 }
 
