@@ -9,7 +9,6 @@ window.__ModuleLoader__.load({
   id: '@local/dsh-ux-boost',
   factory(require) {
     const React = require('react')
-    const Primitives = require('@deepseek-ai/dsh-client-ui-primitives')
 
     const FIXED_PANEL_ID = 'plugins'
     const ROUTE = '/api/dsh-ux-boost/pins'
@@ -258,103 +257,104 @@ window.__ModuleLoader__.load({
 
     function applySettingsFold(ctx) {
       const zh = {
-        nav: '体验优化',
-        title: '体验优化',
-        features: '全局约束提醒 · 侧栏置顶管理 · 设置页折叠 · 模型渠道合并 · HarnessMM 受守卫工具复用与自我改进 · 答案先行 / 精简输出（可选） · 大输出瘦身（可选）',
-        usageTitle: '功能与入口',
-        usageConstraints: '全局约束提醒：每条消息自动附上 ~/.dsh/AGENTS.md；DSH 已内置注入时自动跳过。',
-        usagePins: '侧栏置顶管理：左侧栏“更多”菜单里固定或取消入口，重启后保持。',
-        usageFold: '设置页折叠：在本页勾选要折叠的设置项，收进侧栏底部“折叠项”；还可用“打开设置时默认打开”选择进入设置时首先显示哪一页。',
-        usageModels: '模型渠道合并：同名模型合并一行，模型名后显示渠道标签（如 CodeArts），不再显示模型上方的分组字样；悬停换渠道，不列 DeepSeek 账号。',
-        foldTitle: '设置页折叠',
-        enabled: '启用折叠',
-        enabledDesc: '关闭后设置侧栏恢复原生平铺。',
-        expanded: '展开折叠项',
-        expandedDesc: '切换折叠分组的展开或收起；也可直接点击设置侧栏里的分组行。',
-        choose: '选择要折叠的设置项',
-        chooseDesc: '勾选的设置项会收进设置侧栏底部的折叠分组；当前打开的页面保持可见。',
-        foldedCount: '折叠项（{n}）',
-        defaultOpen: '打开设置时默认打开',
-        defaultOpenDesc: '选中一项，打开设置时直接进入该页；不选则跟随原生默认（第一项）。',
-        defaultOpenNone: '跟随原生默认',
-        answerFirstTitle: '答案先行 / 精简输出档位',
-        answerFirst: '答案先行 / 精简输出档位',
-        answerFirstDesc: '选 off 不追加；concise 为原规则；caveman / ultracave 按 Say less 要点更短。只改助手回复风格，不改用户的 prompt。',
-        answerFirstOff: '关闭（off，默认）',
-        answerFirstConcise: 'concise（现有规则）',
-        answerFirstCaveman: 'caveman',
-        answerFirstUltracave: 'ultracave',
-        usageAnswerFirst: '答案先行 / 精简输出（可选，默认 off）：四档 off / concise / caveman / ultracave；在每条约束提醒末尾追加对应规则，不改 ~/.dsh/AGENTS.md。',
-        contextSlimTitle: '大输出瘦身',
-        contextSlim: '大输出瘦身',
-        contextSlimDesc: '开启后，超过阈值的工具结果原文存到 context-store，模型只看到前 40 行摘要、文件路径和 ctx_search 搜全文的提示。默认关闭。',
-        contextSlimMax: '阈值（字节）',
-        contextSlimMaxDesc: '单个工具结果超过这个字节数才瘦身（默认 32768 = 32 KB）。',
-        usageContextSlim: '大输出瘦身（可选，默认关闭）：超阈值工具结果的原文存到 $DSH_HOME/storages/dsh-ux-boost/context-store/，只把前 40 行摘要和路径给模型；只读工具 ctx_search（SQLite FTS5）搜全文。',
-        skillRouterTitle: 'Skill 路由',
-        skillRouterDesc: '不用记 skill 名字：按你这条消息的关键词，从本地 skill 目录里做确定性匹配（不调用模型）。',
-        skillRouterMode: 'Skill 路由模式',
-        skillRouterModeDesc: '关闭 = 不匹配不提醒；仅提醒 = 强匹配时在提醒里建议用某个 skill；自动加载 = 高置信度时直接把 skill 内容加载进来。',
-        skillRouterOff: '关闭',
-        skillRouterSuggest: '仅提醒',
-        skillRouterAuto: '自动加载',
-        skillRouterMax: '自动加载最多',
-        skillRouterMaxDesc: '自动加载时一次最多加载几个 skill（1–2）。',
-        skillRouterTest: '测试匹配',
-        skillRouterTestPlaceholder: '输入一句话，例如：帮我做设计审计',
-        skillRouterTestBtn: '测试',
-        skillRouterTestNone: '没有强匹配（不会提醒）',
-        usageSkillRouter: 'Skill 路由：默认「仅提醒」——按消息关键词确定性匹配本地 skill，强匹配才给建议（带命中理由）；可切到「自动加载」或「关闭」。',
-      }
+  "nav": "体验优化",
+  "title": "体验优化",
+  "settingsIntro": "调整体验优化插件。更改会自动保存并立即生效。",
+  "loadingSettings": "正在加载设置…",
+  "loadFailed": "设置加载失败，请检查连接后重试。",
+  "retryLoad": "重新加载",
+  "statusIdle": "更改后会自动保存。",
+  "statusSaving": "保存中…",
+  "statusSaved": "已保存",
+  "statusSaveFailed": "保存失败：{message}",
+  "foldTitle": "设置页折叠",
+  "enabled": "启用折叠",
+  "enabledDesc": "关闭后设置侧栏恢复原生平铺。",
+  "expanded": "展开折叠项",
+  "expandedDesc": "切换折叠分组的展开或收起；也可直接点击设置侧栏里的分组行。",
+  "choose": "选择要折叠的设置项",
+  "chooseDesc": "勾选的设置项会收进设置侧栏底部的折叠分组；当前打开的页面保持可见。",
+  "foldedCount": "折叠项（{n}）",
+  "defaultOpen": "打开设置时默认打开",
+  "defaultOpenDesc": "选中一项，打开设置时直接进入该页；不选则跟随原生默认（第一项）。",
+  "defaultOpenNone": "跟随原生默认",
+  "answerFirstTitle": "答案先行 / 精简输出",
+  "answerFirstDesc": "选 off 不追加；concise 为原规则；caveman / ultracave 按 Say less 要点更短。只改助手回复风格，不改用户的 prompt。",
+  "answerFirstOff": "关闭（off，默认）",
+  "answerFirstConcise": "concise（现有规则）",
+  "answerFirstCaveman": "caveman",
+  "answerFirstUltracave": "ultracave",
+  "contextSlimTitle": "大输出瘦身",
+  "contextSlimDesc": "开启后，超过阈值的工具结果原文存到 context-store，模型只看到前 40 行摘要、文件路径和 ctx_search 搜全文的提示。默认关闭。",
+  "contextSlimMax": "阈值（字节）",
+  "contextSlimMaxDesc": "单个工具结果超过这个字节数才瘦身（默认 32768 = 32 KB）。",
+  "skillRouterTitle": "Skill 路由",
+  "skillRouterDesc": "按本条消息的关键词，从本地 skill 目录确定性匹配（不调用模型）。",
+  "skillRouterMode": "Skill 路由模式",
+  "skillRouterModeDesc": "关闭 = 不匹配不提醒；仅提醒 = 强匹配时在提醒里建议用某个 skill；自动加载 = 高置信度时直接把 skill 内容加载进来。",
+  "skillRouterOff": "关闭",
+  "skillRouterSuggest": "仅提醒",
+  "skillRouterAuto": "自动加载",
+  "skillRouterMax": "自动加载最多",
+  "skillRouterMaxDesc": "自动加载时一次最多加载几个 skill（1–2）。",
+  "skillRouterTest": "测试匹配",
+  "skillRouterTestPlaceholder": "输入一句话，例如：帮我做设计审计",
+  "skillRouterTestBtn": "测试",
+  "skillRouterTestNone": "没有强匹配（不会提醒）",
+  "skillRouterTestFailed": "测试失败，请重试。",
+  "aboutTitle": "关于这些设置",
+  "aboutText": "全局约束提醒常开；侧栏置顶在左侧栏“更多”菜单里设置；模型渠道合并直接在选择模型时生效。其余设置都在本页。"
+}
       const en = {
-        nav: 'UX Boost',
-        title: 'UX Boost',
-        features: 'Global constraints reminder · Sidebar pin management · Settings folding · Model channel merge · HarnessMM guarded reuse and self-improvement · Answer first / terse output (optional) · Context slim (optional)',
-        usageTitle: 'Features and entry points',
-        usageConstraints: 'Global constraints reminder: every message appends ~/.dsh/AGENTS.md; skipped automatically when DSH already injects it.',
-        usagePins: 'Sidebar pin management: pin or unpin entries from the sidebar “More” menu; kept across restarts.',
-        usageFold: 'Settings folding: tick entries here to fold them into the “Folded” group at the bottom of the sidebar; use “Open settings on” to choose the section shown first when settings opens.',
-        usageModels: 'Model channel merge: same-name models merge into one row; a channel tag (e.g. CodeArts) follows the model name and provider group headings are hidden; hover to switch channels, no DeepSeek account entry.',
-        foldTitle: 'Settings page folding',
-        enabled: 'Enable folding',
-        enabledDesc: 'Turn off to restore the native flat settings navigation.',
-        expanded: 'Expand folded items',
-        expandedDesc: 'Toggle the folded group; you can also click the group row in the settings sidebar.',
-        choose: 'Choose settings to fold',
-        chooseDesc: 'Checked entries move into the folded group at the bottom of the settings sidebar; the page you are viewing stays visible.',
-        foldedCount: 'Folded ({n})',
-        defaultOpen: 'Open settings on',
-        defaultOpenDesc: 'Pick the section to show first when settings opens; leave as native default to use the first item.',
-        defaultOpenNone: 'Native default',
-        answerFirstTitle: 'Answer-first style',
-        answerFirst: 'Answer-first style',
-        answerFirstDesc: 'off adds nothing; concise is the original rule; caveman / ultracave follow the Say less points. Changes only the reply style, never the user’s prompt.',
-        answerFirstOff: 'Off (default)',
-        answerFirstConcise: 'concise (existing rule)',
-        answerFirstCaveman: 'caveman',
-        answerFirstUltracave: 'ultracave',
-        usageAnswerFirst: 'Answer-first / terse output (optional, default off): four styles off / concise / caveman / ultracave; appends the matching rule to each constraints reminder without changing ~/.dsh/AGENTS.md.',
-        contextSlimTitle: 'Context slim',
-        contextSlim: 'Context slim',
-        contextSlimDesc: 'When on, an oversized tool result is saved in context-store; the model sees only a first-40-lines summary, the file path and a ctx_search hint. Off by default.',
-        contextSlimMax: 'Threshold (bytes)',
-        contextSlimMaxDesc: 'A single tool result is slimmed only above this many bytes (default 32768 = 32 KB).',
-        usageContextSlim: 'Context slim (optional, off by default): oversized tool output goes to $DSH_HOME/storages/dsh-ux-boost/context-store/ and the model sees a first-40-lines summary plus path; read-only ctx_search (SQLite FTS5) searches the full text.',
-        skillRouterTitle: 'Skill routing',
-        skillRouterDesc: 'No need to remember skill names: deterministic keyword matching over the local skill index (no model call).',
-        skillRouterMode: 'Skill routing mode',
-        skillRouterModeDesc: 'Off = no matching; Suggest = show a hint when the match is strong; Auto = load the matched skill content when confidence is high.',
-        skillRouterOff: 'Off',
-        skillRouterSuggest: 'Suggest only',
-        skillRouterAuto: 'Auto load',
-        skillRouterMax: 'Auto load at most',
-        skillRouterMaxDesc: 'How many skills auto-load may inject per message (1–2).',
-        skillRouterTest: 'Test match',
-        skillRouterTestPlaceholder: 'Type a sentence, e.g. 帮我做设计审计',
-        skillRouterTestBtn: 'Test',
-        skillRouterTestNone: 'No strong match (nothing would be suggested)',
-        usageSkillRouter: 'Skill routing: default “Suggest only” — deterministic keyword match against local skills, hint only on a strong match (with the reason); switch to “Auto load” or “Off”.',
-      }
+  "nav": "UX Boost",
+  "title": "UX Boost",
+  "settingsIntro": "Settings for the UX Boost plugin. Changes save automatically and take effect immediately.",
+  "loadingSettings": "Loading settings…",
+  "loadFailed": "Could not load settings. Check the connection and try again.",
+  "retryLoad": "Reload",
+  "statusIdle": "Changes save automatically.",
+  "statusSaving": "Saving…",
+  "statusSaved": "Saved",
+  "statusSaveFailed": "Save failed: {message}",
+  "foldTitle": "Settings page folding",
+  "enabled": "Enable folding",
+  "enabledDesc": "Turn off to restore the native flat settings navigation.",
+  "expanded": "Expand folded items",
+  "expandedDesc": "Toggle the folded group; you can also click the group row in the settings sidebar.",
+  "choose": "Choose settings to fold",
+  "chooseDesc": "Checked entries move into the folded group at the bottom of the settings sidebar; the page you are viewing stays visible.",
+  "foldedCount": "Folded ({n})",
+  "defaultOpen": "Open settings on",
+  "defaultOpenDesc": "Pick the section to show first when settings opens; leave as native default to use the first item.",
+  "defaultOpenNone": "Native default",
+  "answerFirstTitle": "Answer-first / terse output",
+  "answerFirstDesc": "off adds nothing; concise is the original rule; caveman / ultracave follow the Say less points. Changes only the reply style, never the user’s prompt.",
+  "answerFirstOff": "Off (default)",
+  "answerFirstConcise": "concise (existing rule)",
+  "answerFirstCaveman": "caveman",
+  "answerFirstUltracave": "ultracave",
+  "contextSlimTitle": "Context slim",
+  "contextSlimDesc": "When on, an oversized tool result is saved in context-store; the model sees only a first-40-lines summary, the file path and a ctx_search hint. Off by default.",
+  "contextSlimMax": "Threshold (bytes)",
+  "contextSlimMaxDesc": "A single tool result is slimmed only above this many bytes (default 32768 = 32 KB).",
+  "skillRouterTitle": "Skill routing",
+  "skillRouterDesc": "Deterministic keyword matching over the local skill index for this message (no model call).",
+  "skillRouterMode": "Skill routing mode",
+  "skillRouterModeDesc": "Off = no matching; Suggest = show a hint when the match is strong; Auto = load the matched skill content when confidence is high.",
+  "skillRouterOff": "Off",
+  "skillRouterSuggest": "Suggest only",
+  "skillRouterAuto": "Auto load",
+  "skillRouterMax": "Auto load at most",
+  "skillRouterMaxDesc": "How many skills auto-load may inject per message (1–2).",
+  "skillRouterTest": "Test match",
+  "skillRouterTestPlaceholder": "Type a sentence, e.g. 帮我做设计审计",
+  "skillRouterTestBtn": "Test",
+  "skillRouterTestNone": "No strong match (nothing would be suggested)",
+  "skillRouterTestFailed": "Test failed. Try again.",
+  "aboutTitle": "About these settings",
+  "aboutText": "The global constraints reminder is always on. Sidebar pins live in the sidebar More menu; model channel merge works directly in the model picker. Everything else is on this page."
+}
+
       ctx.effect(() => ctx.locale.register(SETTINGS_NS, { zh, en }), 'dsh-ux-boost: settings dictionary')
 
       const store = { state: loadFold(), listeners: new Set() }
@@ -499,15 +499,46 @@ window.__ModuleLoader__.load({
         timer = setTimeout(() => { timer = 0; sync() }, 60)
       }
 
-      const ROW_STYLE = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, padding: '14px 0', borderBottom: '0.5px solid var(--dsw-alias-border-l2)' }
-      const TEXT_STYLE = { minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }
-      const TITLE_STYLE = { fontSize: 13, lineHeight: '20px', fontWeight: 500, color: 'var(--dsw-alias-label-primary)' }
-      const DESC_STYLE = { fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-tertiary, #8a8f98)' }
-      const H3_STYLE = { margin: '18px 0 2px', fontSize: 13, lineHeight: '22px', fontWeight: 500, color: 'var(--dsw-alias-label-primary)' }
-      const GUIDE_STYLE = { fontSize: 12, lineHeight: '20px', padding: '3px 0', color: 'var(--dsw-alias-label-secondary, #5b6470)' }
+      const UXB_CSS = [
+        '.uxb-settings{box-sizing:border-box;display:flex;flex-direction:column;width:100%;max-width:760px;font-size:13px;line-height:1.6;color:var(--dsw-alias-label-primary)}',
+        '.uxb-settings *{box-sizing:border-box}',
+        '.uxb-title{margin:0 0 4px;font-size:18px;line-height:1.3;font-weight:600;color:var(--dsw-alias-label-primary)}',
+        '.uxb-lead{margin:0;font-size:12px;color:var(--dsw-alias-label-secondary)}',
+        '.uxb-status{min-height:20px;margin:8px 0 0;font-size:12px;color:var(--dsw-alias-label-secondary)}',
+        '.uxb-status[data-tone="error"]{color:var(--dsw-alias-state-error-primary)}',
+        '.uxb-status[data-tone="success"]{color:var(--dsw-alias-state-success-primary)}',
+        '.uxb-section{padding:14px 0 4px;border-top:0.5px solid var(--dsw-alias-border-l1)}',
+        '.uxb-section > h3{margin:0 0 2px;font-size:14px;line-height:1.4;font-weight:600;color:var(--dsw-alias-label-primary)}',
+        '.uxb-section > p{margin:0 0 4px;font-size:12px;color:var(--dsw-alias-label-secondary)}',
+        '.uxb-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:center;padding:9px 0}',
+        '.uxb-row + .uxb-row{border-top:0.5px solid var(--dsw-alias-border-l1)}',
+        '.uxb-rowtext{min-width:0}',
+        '.uxb-label{font-size:13px;font-weight:500;line-height:1.5;color:var(--dsw-alias-label-primary)}',
+        '.uxb-desc{font-size:12px;line-height:1.6;color:var(--dsw-alias-label-secondary)}',
+        '.uxb-ctl{display:flex;align-items:center;gap:8px;justify-self:end;max-width:100%}',
+        '.uxb-select,.uxb-input{font:inherit;font-size:13px;min-height:32px;padding:4px 8px;border:0.5px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);max-width:100%}',
+        '.uxb-input-num{width:110px}',
+        '.uxb-btn{font:inherit;font-size:12px;min-height:32px;padding:4px 12px;border-radius:8px;border:0.5px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);cursor:pointer}',
+        '.uxb-switch{display:inline-flex;align-items:center;gap:8px;min-height:32px;padding:0;border:0;background:none;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;cursor:pointer}',
+        '.uxb-switch:disabled,.uxb-btn:disabled,.uxb-select:disabled,.uxb-input:disabled{cursor:not-allowed;opacity:.55}',
+        '.uxb-switch-track{position:relative;width:36px;height:20px;flex:none;border-radius:999px;background:var(--dsw-alias-state-idle-primary);transition:background-color .18s ease-out}',
+        '.uxb-switch[aria-checked="true"] .uxb-switch-track{background:var(--dsw-alias-brand-primary)}',
+        '.uxb-switch-thumb{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--dsw-alias-bg-base);transition:transform .18s ease-out}',
+        '.uxb-switch[aria-checked="true"] .uxb-switch-thumb{transform:translateX(16px)}',
+        '.uxb-settings button:focus-visible,.uxb-settings select:focus-visible,.uxb-settings input:focus-visible,.uxb-settings summary:focus-visible{outline:2px solid var(--dsw-alias-label-primary) !important;outline-offset:2px}',
+        '.uxb-check{display:flex;align-items:center;gap:8px;min-height:32px;padding:2px 0;font-size:13px;cursor:pointer}',
+        '.uxb-check input{width:16px;height:16px}',
+        '.uxb-details{margin-top:10px;padding-top:8px;border-top:0.5px solid var(--dsw-alias-border-l1)}',
+        '.uxb-details summary{cursor:pointer;font-size:12px;color:var(--dsw-alias-label-secondary)}',
+        '.uxb-details p{margin:8px 0 0;font-size:12px;color:var(--dsw-alias-label-secondary)}',
+        '.uxb-testresult{margin-top:6px;font-size:12px;color:var(--dsw-alias-label-secondary)}',
+        '@media (max-width:520px){.uxb-row{grid-template-columns:minmax(0,1fr);gap:4px}.uxb-ctl{justify-self:start}}',
+        '@media (prefers-reduced-motion:reduce){.uxb-switch-track,.uxb-switch-thumb{transition:none}}'
+      ].join('\n')
 
       function SettingsPage(props) {
         const t = props.t || ((key) => key)
+        const h = React.createElement
         const current = React.useSyncExternalStore(subscribe, getSnapshot)
         const version = React.useSyncExternalStore(
           (notify) => typeof ctx.slots.subscribe === 'function' ? ctx.slots.subscribe('settings.section', notify) : () => {},
@@ -524,194 +555,175 @@ window.__ModuleLoader__.load({
         const [skillRouterMax, setSkillRouterMax] = React.useState(2)
         const [skillTestQuery, setSkillTestQuery] = React.useState('')
         const [skillTestResult, setSkillTestResult] = React.useState(null)
+        const [skillTestBusy, setSkillTestBusy] = React.useState(false)
+        const [skillTestError, setSkillTestError] = React.useState('')
+        const [phase, setPhase] = React.useState('loading')
+        const [saveState, setSaveState] = React.useState('idle')
+        const [saveError, setSaveError] = React.useState('')
+        const [reloadKey, setReloadKey] = React.useState(0)
         React.useEffect(() => {
           let alive = true
+          setPhase('loading')
+          setSaveState('idle')
           fetch(SETTINGS_ROUTE, { headers: { accept: 'application/json' }, cache: 'no-store' })
-            .then(res => (res.ok ? res.json() : null))
+            .then(res => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json() })
             .then(data => {
-              if (!alive || !data || data.ok !== true) return
+              if (!alive) return
+              if (!data || data.ok !== true) throw new Error('bad settings payload')
               setAnswerFirstStyle(typeof data.answerFirstStyle === 'string' ? data.answerFirstStyle : (data.answerFirst === true ? 'concise' : 'off'))
               setContextSlim(data.contextSlim === true)
               if (typeof data.contextSlimMaxBytes === 'number' && data.contextSlimMaxBytes > 0) setContextSlimMaxBytes(data.contextSlimMaxBytes)
               if (data.skillRouter) setSkillRouter(data.skillRouter)
               if (data.skillRouterMax === 1 || data.skillRouterMax === 2) setSkillRouterMax(data.skillRouterMax)
+              setPhase('ready')
             })
-            .catch(() => {})
+            .catch(() => { if (alive) setPhase('failed') })
           return () => { alive = false }
-        }, [])
+        }, [reloadKey])
+        const saveSetting = (payload, apply) => {
+          setSaveState('saving')
+          setSaveError('')
+          return fetch(SETTINGS_ROUTE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) })
+            .then(async res => {
+              const data = await res.json().catch(() => null)
+              if (!res.ok || !data || data.ok !== true) throw new Error((data && data.message) || ('HTTP ' + res.status))
+              return data
+            })
+            .then(data => { if (apply) apply(data); setSaveState('saved') })
+            .catch(error => { setSaveState('failed'); setSaveError(String((error && error.message) || error || '')) })
+        }
         const saveSkillRouter = (patch) => {
           const next = { skillRouter, skillRouterMax, ...patch }
           setSkillRouter(next.skillRouter)
           setSkillRouterMax(next.skillRouterMax)
-          fetch(SETTINGS_ROUTE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ skillRouter: next.skillRouter, skillRouterMax: next.skillRouterMax }) })
-            .then(res => (res.ok ? res.json() : null))
-            .then(data => { if (data && data.ok === true) { setSkillRouter(data.skillRouter); setSkillRouterMax(data.skillRouterMax) } })
-            .catch(() => {})
+          return saveSetting({ skillRouter: next.skillRouter, skillRouterMax: next.skillRouterMax }, data => {
+            if (data.skillRouter) setSkillRouter(data.skillRouter)
+            if (data.skillRouterMax === 1 || data.skillRouterMax === 2) setSkillRouterMax(data.skillRouterMax)
+          })
         }
         const runSkillTest = () => {
           const q = String(skillTestQuery || '').trim()
-          if (!q) { setSkillTestResult({ query: '', count: 0, matches: [] }); return }
+          if (!q) { setSkillTestError(''); setSkillTestResult({ query: '', count: 0, matches: [] }); return }
+          setSkillTestBusy(true)
+          setSkillTestError('')
+          setSkillTestResult(null)
           fetch(SKILL_TEST_ROUTE + '?q=' + encodeURIComponent(q), { headers: { accept: 'application/json' }, cache: 'no-store' })
-            .then(res => (res.ok ? res.json() : null))
-            .then(data => { if (data && data.ok === true) setSkillTestResult(data) })
-            .catch(() => {})
+            .then(res => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json() })
+            .then(data => { if (!data || data.ok !== true) throw new Error('bad skill test payload'); setSkillTestResult(data) })
+            .catch(() => { setSkillTestError(t('skillRouterTestFailed')) })
+            .then(() => setSkillTestBusy(false))
         }
         const saveAnswerFirstStyle = (next) => {
           setAnswerFirstBusy(true)
           setAnswerFirstStyle(next)
-          fetch(SETTINGS_ROUTE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ answerFirstStyle: next }) })
-            .then(res => (res.ok ? res.json() : null))
-            .then(data => { if (data && data.ok === true) setAnswerFirstStyle(data.answerFirstStyle || 'off') })
-            .catch(() => {})
-            .then(() => setAnswerFirstBusy(false))
+          return saveSetting({ answerFirstStyle: next }, data => setAnswerFirstStyle(data.answerFirstStyle || next)).then(() => setAnswerFirstBusy(false))
         }
         const saveContextSlim = (patch) => {
           const next = { contextSlim, contextSlimMaxBytes, ...patch }
           setContextSlim(next.contextSlim)
           setContextSlimMaxBytes(next.contextSlimMaxBytes)
-          fetch(SETTINGS_ROUTE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ contextSlim: next.contextSlim, contextSlimMaxBytes: next.contextSlimMaxBytes }) })
-            .then(res => (res.ok ? res.json() : null))
-            .then(data => { if (data && data.ok === true) { setContextSlim(data.contextSlim === true); if (data.contextSlimMaxBytes > 0) setContextSlimMaxBytes(data.contextSlimMaxBytes) } })
-            .catch(() => {})
+          return saveSetting({ contextSlim: next.contextSlim, contextSlimMaxBytes: next.contextSlimMaxBytes }, data => {
+            setContextSlim(data.contextSlim === true)
+            if (typeof data.contextSlimMaxBytes === 'number' && data.contextSlimMaxBytes > 0) setContextSlimMaxBytes(data.contextSlimMaxBytes)
+          })
         }
         const toggleFold = (id, checked) => {
-          const next = new Set(foldedIds)
-          if (checked) next.add(id); else next.delete(id)
-          commit({ enabled: current.enabled, expanded: current.expanded, folded: [...next] })
+          const now = loadFold()
+          const base = Array.isArray(now.folded) ? now.folded : []
+          const next = checked ? Array.from(new Set([...base, id])) : base.filter(x => x !== id)
+          commit({ enabled: now.enabled, expanded: now.expanded, folded: next, defaultSection: now.defaultSection })
+          setSaveState('saved'); setSaveError('')
         }
-        const makeSwitch = (checked, onChange, label, disabled) => Primitives.Switch
-          ? React.createElement(Primitives.Switch, { checked, onChange, label, disabled: Boolean(disabled) })
-          : React.createElement('input', { type: 'checkbox', role: 'switch', checked, disabled: Boolean(disabled), 'aria-label': label, onChange: () => onChange(!checked) })
-        return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', width: '100%', gap: 0 } },
-          React.createElement('h2', { style: { margin: '0 0 4px', fontSize: 18, lineHeight: '28px', fontWeight: 500, color: 'var(--dsw-alias-label-primary)' } }, t('title')),
-          React.createElement('div', { style: { fontSize: 12, lineHeight: '18px', marginBottom: 8, color: 'var(--dsw-alias-label-tertiary, #8a8f98)' } }, t('features')),
-          React.createElement('h3', { style: H3_STYLE }, t('usageTitle')),
-          ...['usageConstraints', 'usagePins', 'usageFold', 'usageModels', 'usageAnswerFirst', 'usageContextSlim', 'usageSkillRouter'].map((key) => React.createElement('div', { key, style: GUIDE_STYLE }, t(key))),
-          React.createElement('h3', { style: H3_STYLE }, t('foldTitle')),
-          React.createElement('div', { style: ROW_STYLE },
-            React.createElement('div', { style: TEXT_STYLE },
-              React.createElement('div', { style: TITLE_STYLE }, t('enabled')),
-              React.createElement('div', { style: DESC_STYLE }, t('enabledDesc')),
-            ),
-            makeSwitch(current.enabled, (next) => commit({ enabled: next, expanded: current.expanded, folded: current.folded }), t('enabled'), false),
-          ),
-          React.createElement('div', { style: ROW_STYLE },
-            React.createElement('div', { style: TEXT_STYLE },
-              React.createElement('div', { style: TITLE_STYLE }, t('expanded')),
-              React.createElement('div', { style: DESC_STYLE }, t('expandedDesc')),
-            ),
-            makeSwitch(current.expanded, (next) => commit({ enabled: current.enabled, expanded: next, folded: current.folded }), t('expanded'), !current.enabled),
-          ),
-          React.createElement('div', { style: ROW_STYLE },
-            React.createElement('div', { style: TEXT_STYLE },
-              React.createElement('div', { style: TITLE_STYLE }, t('defaultOpen')),
-              React.createElement('div', { style: DESC_STYLE }, t('defaultOpenDesc')),
-            ),
-            React.createElement('select', {
-              'aria-label': t('defaultOpen'),
-              value: current.defaultSection || '',
-              disabled: !current.enabled,
-              onChange: (event) => commit({ enabled: current.enabled, expanded: current.expanded, folded: current.folded, defaultSection: event.target.value || null }),
-              style: { minWidth: 180, padding: '4px 8px', borderRadius: 8, border: '0.5px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2, #fff)', color: 'var(--dsw-alias-label-primary)', fontSize: 13 },
-            },
-              React.createElement('option', { value: '' }, t('defaultOpenNone')),
-              ...sections.map(section => React.createElement('option', { key: section.id, value: section.id }, section.label || section.id)),
-            ),
-          ),
-          React.createElement('div', { style: { padding: '12px 0 4px' } },
-            React.createElement('div', { style: TITLE_STYLE }, t('choose')),
-            React.createElement('div', { style: DESC_STYLE }, t('chooseDesc')),
-            ...sections.map(section => React.createElement('label', { key: section.id, style: { display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', fontSize: 13, lineHeight: '20px', color: 'var(--dsw-alias-label-primary)', cursor: current.enabled ? 'pointer' : 'default', opacity: current.enabled ? 1 : 0.5 } },
-              React.createElement('input', { type: 'checkbox', checked: foldedIds.includes(section.id), disabled: !current.enabled, onChange: (event) => toggleFold(section.id, event.target.checked) }),
-              React.createElement('span', null, section.label || section.id),
-            )),
-          ),
-          React.createElement('h3', { style: H3_STYLE }, t('answerFirstTitle')),
-          React.createElement('div', { style: ROW_STYLE },
-            React.createElement('div', { style: TEXT_STYLE },
-              React.createElement('div', { style: TITLE_STYLE }, t('answerFirst')),
-              React.createElement('div', { style: DESC_STYLE }, t('answerFirstDesc')),
-            ),
-            React.createElement('select', {
-              'aria-label': t('answerFirstTitle'),
-              value: answerFirstStyle,
-              disabled: Boolean(answerFirstBusy),
-              onChange: (event) => saveAnswerFirstStyle(event.target.value),
-              style: { minWidth: 160, padding: '4px 8px', borderRadius: 8, border: '0.5px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2, #fff)', color: 'var(--dsw-alias-label-primary)', fontSize: 13 },
-            },
-              React.createElement('option', { value: 'off' }, t('answerFirstOff')),
-              React.createElement('option', { value: 'concise' }, t('answerFirstConcise')),
-              React.createElement('option', { value: 'caveman' }, t('answerFirstCaveman')),
-              React.createElement('option', { value: 'ultracave' }, t('answerFirstUltracave')),
-            ),
-          ),
-          React.createElement('h3', { style: H3_STYLE }, t('contextSlimTitle')),
-          React.createElement('div', { style: ROW_STYLE },
-            React.createElement('div', { style: TEXT_STYLE },
-              React.createElement('div', { style: TITLE_STYLE }, t('contextSlim')),
-              React.createElement('div', { style: DESC_STYLE }, t('contextSlimDesc')),
-            ),
-            makeSwitch(contextSlim === true, (next) => saveContextSlim({ contextSlim: next }), t('contextSlim'), false),
-          ),
-          React.createElement('div', { style: ROW_STYLE },
-            React.createElement('div', { style: TEXT_STYLE },
-              React.createElement('div', { style: TITLE_STYLE }, t('contextSlimMax')),
-              React.createElement('div', { style: DESC_STYLE }, t('contextSlimMaxDesc')),
-            ),
-            React.createElement('input', {
-              type: 'number', min: 1, step: 1024, 'aria-label': t('contextSlimMax'),
-              value: contextSlimMaxBytes,
-              onChange: (event) => { const n = Number(event.target.value); if (Number.isFinite(n) && n > 0) saveContextSlim({ contextSlimMaxBytes: Math.floor(n) }) },
-              style: { width: 110, padding: '4px 8px', borderRadius: 8, border: '0.5px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2, #fff)', color: 'var(--dsw-alias-label-primary)', fontSize: 13 },
-            }),
-          ),
-          React.createElement('h3', { style: H3_STYLE }, t('skillRouterTitle')),
-          React.createElement('div', { style: DESC_STYLE }, t('skillRouterDesc')),
-          React.createElement('div', { style: ROW_STYLE },
-            React.createElement('div', { style: TEXT_STYLE },
-              React.createElement('div', { style: TITLE_STYLE }, t('skillRouterMode')),
-              React.createElement('div', { style: DESC_STYLE }, t('skillRouterModeDesc')),
-            ),
-            React.createElement('select', {
-              'aria-label': t('skillRouterMode'),
-              value: skillRouter || 'suggest',
-              onChange: (event) => saveSkillRouter({ skillRouter: event.target.value }),
-              style: { minWidth: 140, padding: '4px 8px', borderRadius: 8, border: '0.5px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2, #fff)', color: 'var(--dsw-alias-label-primary)', fontSize: 13 },
-            },
-              React.createElement('option', { value: 'off' }, t('skillRouterOff')),
-              React.createElement('option', { value: 'suggest' }, t('skillRouterSuggest')),
-              React.createElement('option', { value: 'auto' }, t('skillRouterAuto')),
-            ),
-          ),
-          React.createElement('div', { style: ROW_STYLE },
-            React.createElement('div', { style: TEXT_STYLE },
-              React.createElement('div', { style: TITLE_STYLE }, t('skillRouterMax')),
-              React.createElement('div', { style: DESC_STYLE }, t('skillRouterMaxDesc')),
-            ),
-            React.createElement('select', {
-              'aria-label': t('skillRouterMax'),
-              value: skillRouterMax,
-              onChange: (event) => saveSkillRouter({ skillRouterMax: Number(event.target.value) }),
-              style: { minWidth: 80, padding: '4px 8px', borderRadius: 8, border: '0.5px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2, #fff)', color: 'var(--dsw-alias-label-primary)', fontSize: 13 },
-            },
-              React.createElement('option', { value: 1 }, '1'),
-              React.createElement('option', { value: 2 }, '2'),
-            ),
-          ),
-          React.createElement('div', { style: { padding: '8px 0 4px' } },
-            React.createElement('div', { style: TITLE_STYLE }, t('skillRouterTest')),
-            React.createElement('div', { style: { display: 'flex', gap: 8, marginTop: 6 } },
-              React.createElement('input', {
-                'aria-label': t('skillRouterTest'),
-                placeholder: t('skillRouterTestPlaceholder'),
-                value: skillTestQuery,
-                onChange: (event) => setSkillTestQuery(event.target.value),
-                style: { flex: 1, padding: '4px 8px', borderRadius: 8, border: '0.5px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2, #fff)', color: 'var(--dsw-alias-label-primary)', fontSize: 13 },
-              }),
-              React.createElement('button', { type: 'button', onClick: () => runSkillTest() }, t('skillRouterTestBtn')),
-            ),
-            skillTestResult ? React.createElement('div', { style: { fontSize: 12, marginTop: 6 } }, skillTestResult.count > 0 ? skillTestResult.matches.map(m => m.name + ' — ' + m.reason).join(' ; ') : t('skillRouterTestNone')) : null,
-          ),
+        const makeSwitch = (checked, onChange, label, disabled) => h('button', {
+          type: 'button', role: 'switch', className: 'uxb-switch',
+          'aria-checked': checked === true ? 'true' : 'false',
+          'aria-label': label, disabled: Boolean(disabled), onClick: () => onChange(!checked),
+        }, h('span', { 'aria-hidden': 'true', className: 'uxb-switch-track' }, h('span', { className: 'uxb-switch-thumb' })), h('span', null, label))
+        const row = (key, label, desc, control) => h('div', { className: 'uxb-row', key },
+          h('div', { className: 'uxb-rowtext' },
+            label ? h('div', { className: 'uxb-label' }, label) : null,
+            desc ? h('div', { className: 'uxb-desc' }, desc) : null),
+          h('div', { className: 'uxb-ctl' }, control))
+        const option = (value, label) => h('option', { key: value, value }, label)
+        const statusText = phase === 'loading' ? t('loadingSettings')
+          : phase === 'failed' ? t('loadFailed')
+          : saveState === 'saving' ? t('statusSaving')
+          : saveState === 'saved' ? t('statusSaved')
+          : saveState === 'failed' ? t('statusSaveFailed', { message: saveError || '' })
+          : t('statusIdle')
+        const statusTone = phase === 'failed' || saveState === 'failed' ? 'error' : saveState === 'saved' ? 'success' : 'info'
+        const ready = phase !== 'loading' && phase !== 'failed'
+
+        return h('div', { className: 'uxb-settings' },
+          h('style', null, UXB_CSS),
+          h('header', { className: 'uxb-head' },
+            h('h2', { className: 'uxb-title' }, t('title')),
+            h('p', { className: 'uxb-lead' }, t('settingsIntro'))),
+          h('div', { className: 'uxb-status', role: 'status', 'aria-live': 'polite', 'data-tone': statusTone }, statusText),
+          phase === 'failed' ? h('button', { type: 'button', className: 'uxb-btn', onClick: () => setReloadKey((reloadKey || 0) + 1) }, t('retryLoad')) : null,
+          ready ? h(React.Fragment, null,
+            h('section', { className: 'uxb-section' },
+              h('h3', null, t('answerFirstTitle')),
+              h('div', { className: 'uxb-row' },
+                h('div', { className: 'uxb-rowtext' }, h('div', { className: 'uxb-desc' }, t('answerFirstDesc'))),
+                h('div', { className: 'uxb-ctl' }, h('select', {
+                  className: 'uxb-select', 'aria-label': t('answerFirstTitle'),
+                  value: answerFirstStyle || 'off', disabled: Boolean(answerFirstBusy),
+                  onChange: (event) => saveAnswerFirstStyle(event.target.value),
+                },
+                  option('off', t('answerFirstOff')), option('concise', t('answerFirstConcise')),
+                  option('caveman', t('answerFirstCaveman')), option('ultracave', t('answerFirstUltracave')))))),
+            h('section', { className: 'uxb-section' },
+              h('h3', null, t('contextSlimTitle')),
+              row('contextSlim', null, t('contextSlimDesc'), makeSwitch(contextSlim, (next) => saveContextSlim({ contextSlim: next }), t('contextSlimTitle'), false)),
+              row('contextSlimMax', t('contextSlimMax'), t('contextSlimMaxDesc'),
+                h('input', {
+                  type: 'number', className: 'uxb-input uxb-input-num', min: 1024, step: 1024,
+                  'aria-label': t('contextSlimMax'), value: contextSlimMaxBytes || '',
+                  onChange: (event) => { const n = Number(event.target.value); if (Number.isFinite(n) && n >= 1024) saveContextSlim({ contextSlimMaxBytes: Math.floor(n) }) },
+                }))),
+            h('section', { className: 'uxb-section' },
+              h('h3', null, t('foldTitle')),
+              row('foldEnabled', null, t('enabledDesc'), makeSwitch(current.enabled, (next) => {
+                const now = loadFold()
+                commit({ enabled: next, expanded: now.expanded, folded: now.folded, defaultSection: now.defaultSection })
+                setSaveState('saved'); setSaveError('')
+              }, t('enabled'), false)),
+              row('foldExpanded', null, t('expandedDesc'), makeSwitch(current.expanded, (next) => {
+                const now = loadFold()
+                commit({ enabled: now.enabled, expanded: next, folded: now.folded, defaultSection: now.defaultSection })
+                setSaveState('saved'); setSaveError('')
+              }, t('expanded'), !current.enabled)),
+              row('defaultOpen', t('defaultOpen'), t('defaultOpenDesc'), h('select', {
+                className: 'uxb-select', 'aria-label': t('defaultOpen'), value: current.defaultSection || '',
+                disabled: !current.enabled,
+                onChange: (event) => { const now = loadFold(); commit({ enabled: now.enabled, expanded: now.expanded, folded: now.folded, defaultSection: event.target.value || null }); setSaveState('saved'); setSaveError('') },
+              }, h('option', { value: '' }, t('defaultOpenNone')), sections.map(s => h('option', { key: s.id, value: s.id }, s.label || s.id)))),
+              h('fieldset', { className: 'uxb-fieldset', disabled: !current.enabled, style: { border: 0, padding: 0, margin: 0 } },
+                h('legend', { className: 'uxb-label' }, t('choose')),
+                h('div', { className: 'uxb-desc' }, t('chooseDesc')),
+                sections.map(s => h('label', { className: 'uxb-check', key: s.id },
+                  h('input', { type: 'checkbox', checked: foldedIds.includes(s.id), disabled: !current.enabled, onChange: (event) => toggleFold(s.id, event.target.checked) }),
+                  h('span', null, s.label || s.id))),
+                h('div', { className: 'uxb-desc' }, t('foldedCount', { n: foldedIds.length })))),
+            h('section', { className: 'uxb-section' },
+              h('h3', null, t('skillRouterTitle')),
+              h('p', null, t('skillRouterDesc')),
+              row('skillRouterMode', t('skillRouterMode'), t('skillRouterModeDesc'), h('select', {
+                className: 'uxb-select', 'aria-label': t('skillRouterMode'), value: skillRouter || 'suggest',
+                onChange: (event) => saveSkillRouter({ skillRouter: event.target.value }),
+              }, option('off', t('skillRouterOff')), option('suggest', t('skillRouterSuggest')), option('auto', t('skillRouterAuto')))),
+              row('skillRouterMax', t('skillRouterMax'), t('skillRouterMaxDesc'), h('select', {
+                className: 'uxb-select', 'aria-label': t('skillRouterMax'), value: skillRouterMax || 2,
+                onChange: (event) => saveSkillRouter({ skillRouterMax: Number(event.target.value) }),
+              }, option(1, '1'), option(2, '2'))),
+              row('skillTest', t('skillRouterTest'), null, h('div', { className: 'uxb-ctl' },
+                h('input', { className: 'uxb-input', 'aria-label': t('skillRouterTest'), placeholder: t('skillRouterTestPlaceholder'), value: skillTestQuery || '', onChange: (event) => setSkillTestQuery(event.target.value), onKeyDown: (event) => { if (event.key === 'Enter') runSkillTest() } }),
+                h('button', { type: 'button', className: 'uxb-btn', disabled: skillTestBusy, onClick: runSkillTest }, t('skillRouterTestBtn')))),
+              skillTestError ? h('div', { className: 'uxb-testresult', role: 'status', 'aria-live': 'polite' }, skillTestError) : null,
+              skillTestResult ? h('div', { className: 'uxb-testresult', role: 'status', 'aria-live': 'polite' }, skillTestResult.count > 0 ? skillTestResult.matches.map(m => m.name + ' — ' + m.reason).join(' ; ') : t('skillRouterTestNone')) : null),
+            h('details', { className: 'uxb-details' }, h('summary', null, t('aboutTitle')), h('p', null, t('aboutText')))
+          ) : null
         )
       }
 

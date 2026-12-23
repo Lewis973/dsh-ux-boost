@@ -1,9 +1,9 @@
 {
   "name": "@local/dsh-ux-boost",
-  "version": "1.2.6",
+  "version": "1.2.7",
   "private": true,
   "type": "module",
-  "description": "DSH 体验优化：全局约束提醒、侧栏置顶管理、设置页折叠、模型渠道合并；Skill 路由；答案先行 / 精简输出四档；大输出瘦身（可选）；并入 HarnessMM（受守卫的工具决策复用、受保护的递归自我改进）。",
+  "description": "DSH 体验优化：全局约束提醒、侧栏置顶、设置页折叠、模型渠道合并、Skill 路由、答案先行 / 精简输出、大输出瘦身，并入 HarnessMM。",
   "icon": "icon.svg",
   "engines": {
     "dsh": "^0.3.0-rc.2"
@@ -23,8 +23,6 @@
     "icon.svg",
     "README.md",
     "harnessmm",
-    "skill-router.mjs",
-    "context-slim.mjs",
     "CHANGELOG.md"
   ],
   "dsh": {
@@ -37,8 +35,7 @@
       "inject": [
         "@deepseek-ai/dsh-client-ui-sidebar",
         "@deepseek-ai/dsh-client-ui-workspace",
-        "@deepseek-ai/dsh-client-locale",
-        "@deepseek-ai/dsh-client-ui-primitives"
+        "@deepseek-ai/dsh-client-locale"
       ]
     }
   },

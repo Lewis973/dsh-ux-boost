@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
 
 const mod = await import('./index.js')
-const sr = await import('./skill-router.mjs')
+const sr = await import('./index.js')
 const {
   readConstraints, digestOf, buildFullReminder, buildShortReminder, fullReminderVisible,
   readPinsFile, writePinsFile, registerReminder,
@@ -339,7 +339,14 @@ test('client registers the UX Boost settings page without constraints editor', a
   assert.equal(section.entry.order, 900)
   const rendered = section.component({ t: (k, p) => k + (p ? String(p.n ?? '') : '') })
   const json = JSON.stringify(rendered)
-  for (const key of ['features', 'usageTitle', 'usageConstraints', 'usagePins', 'usageFold', 'enabled', 'expanded', 'choose', 'answerFirst', 'answerFirstDesc']) assert.ok(json.includes(key), key)
+  for (const key of ['settingsIntro', 'answerFirstTitle', 'answerFirstDesc', 'contextSlimTitle', 'foldTitle', 'skillRouterTitle', 'enabled', 'expanded', 'choose']) assert.ok(json.includes(key), key)
+  for (const key of ['features', 'usageTitle', 'usageConstraints', 'usagePins', 'usageFold', 'usageConstraints', 'answerFirst"']) assert.equal(json.includes(key), false, key)
+  assert.ok(json.includes('aria-live'))
+  assert.ok(json.includes('aria-checked'))
+  assert.ok(json.includes(':focus-visible'))
+  assert.ok(json.includes('prefers-reduced-motion'))
+  assert.ok(json.includes('@media (max-width:520px)'))
+  assert.equal(json.includes('dsh-client-ui-primitives'), false)
   assert.equal(json.includes('constraintsTitle'), false)
   assert.equal(json.includes('textarea'), false)
   assert.equal(rendered.children.filter(c => c && c.type === 'p').length, 0)

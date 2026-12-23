@@ -1,5 +1,6 @@
 # 更新记录
 
+- **1.2.7**：按 dsh-plugin-devkit ui-design 规范重写「体验优化」设置页（去 `@deepseek-ai/dsh-client-ui-primitives` 直接依赖，改用宿主 token 与语义控件；按任务分组；加载/保存/失败/重试状态与 aria-live；focus-visible、reduced-motion、375–1280 断点）；删重复的 features / usage 文案；`skill-router.mjs` 与 `context-slim.mjs` 并回 `index.js`（单一 host 入口），package files / inject 同步清理。
 - **1.2.6**：移除与 dsh-session-tidy-recovery 重叠的会话删除整块功能（client.js 的菜单与确认框、index.js 的宿主服务与 /api RPC、相关测试和文案）；新增「大输出瘦身」（tools/post-execute 超阈值原文按内容 sha 存 context-store，前 40 行摘要 + 文件路径，新增只读 ctx_search 用 node:sqlite FTS5 搜全文；设置 contextSlim / contextSlimMaxBytes，默认关闭）；「答案先行 / 精简输出」升级为 answerFirstStyle 四档 off / concise / caveman / ultracave（旧布尔 answerFirst true→concise、false→off 兼容）；更新 README 与 package files。
 - **1.2.5**：精简（无行为变化）：skill 路由的 host 代码/工具（常量、建议与自动加载消息、registerSkillRouter、skill_find、测试路由）从 index.js 合并到 skill-router.mjs，settings/json 小工具随之同 ；去重同义词表与停用词；README 把「功能」与「功能与入口」合成一套清单（更新记录指向 CHANGELOG.md）；locale 描述缩短。
 - **1.2.4**：补齐 `CHANGELOG.md` 与 `package.json` 的 `scripts.test`（`node --test test.mjs harnessmm-core.test.mjs harnessmm-adapter.test.mjs harnessmm-e2e.test.mjs`）。无行为变化；`dsh-plugin-devkit` 的 `plugin_check` 通过（0 P0 / 0 P1 / 0 P2）。

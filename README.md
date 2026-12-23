@@ -1,10 +1,9 @@
 # dsh-ux-boost（体验优化）
 
-一个 DSH 插件包（单文件夹；原 9 个文件 + `harnessmm/` 子目录，并入 HarnessMM 核心）：
+一个 DSH 插件包（Host / Client 各一个入口文件 + `harnessmm/` 子目录，并入 HarnessMM 核心）：
 
-- `index.js` — Host：全局约束提醒 + 侧栏置顶持久化接口
-- `client.js` — Web 客户端：置顶策略 + 设置页折叠与约束编辑
-- `context-slim.mjs` — Host：大输出瘦身（context-store + ctx_search）
+- `index.js` — Host：全局约束提醒 + 侧栏置顶 + 设置路由 + Skill 路由 + 大输出瘦身 + HarnessMM 挂载
+- `client.js` — Web 客户端：设置页 + 置顶策略 + 设置页折叠 + 模型渠道合并
 - `package.json`、`cordis.patch.yml`、`locale/zh.json`、`locale/en.json`、`icon.svg`、`README.md`、`test.mjs`
 
 ## 功能
