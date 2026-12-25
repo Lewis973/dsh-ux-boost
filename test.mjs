@@ -93,7 +93,7 @@ test('pins file round-trips and strips the fixed plugins entry', () => {
   assert.equal(readPinsFile(join(dir, 'none.json')).initialized, false)
 })
 
-test('reminder listener appends full, then short, skips subagents and tool steps', async () => {
+test('reminder listener appends full then short for main and subagent conversations, and skips tool steps', async () => {
   let listener
   const ctx = { on: (name, fn) => { if (name === 'agent/pre-step') listener = fn; return () => {} } }
   registerReminder(ctx, { enabled: true, constraintsPath: join(dir, 'AGENTS.md') })
@@ -116,9 +116,20 @@ test('reminder listener appends full, then short, skips subagents and tool steps
   const third = await listener({ agent, signal: { aborted: false } }, next)
   assert.equal(third.messages[1].source.full, true)
   assert.match(third.messages[1].content[0].text, /规则B/)
-  const subAgent = { session: { ...agent.session, header: { origin: 'subagent' } } }
-  const sub = await listener({ agent: subAgent, signal: { aborted: false } }, next)
-  assert.equal(sub.messages.length, 1)
+  const subEvents = []
+  const subAgent = { session: { header: { origin: 'subagent' }, surface: { nodes: [] }, eventAt: n => subEvents[n - 1] } }
+  const subMsg = { id: 's1', role: 'user', content: [{ type: 'text', text: '子任务' }], source: { kind: 'agent-message', form: 'relay', senderSessionId: 'parent' } }
+  const subNext = async () => ({ kind: 'enter', messages: [subMsg] })
+  const sub = await listener({ agent: subAgent, signal: { aborted: false } }, subNext)
+  assert.equal(sub.messages.length, 2)
+  assert.equal(sub.messages[1].source.kind, 'dsh-ux-boost/constraints')
+  assert.equal(sub.messages[1].source.full, true)
+  assert.match(sub.messages[1].content[0].text, /规则B/)
+  subEvents.push({ type: 'user/message', data: { source: sub.messages[1].source } })
+  subAgent.session.surface.nodes = [1]
+  const subAgain = await listener({ agent: subAgent, signal: { aborted: false } }, subNext)
+  assert.equal(subAgain.messages.length, 2)
+  assert.equal(subAgain.messages[1].source.full, false)
   const toolOnly = await listener({ agent, signal: { aborted: false } }, async () => ({ kind: 'enter', messages: [{ id: 't', role: 'user', content: [], source: { kind: 'tool' } }] }))
   assert.equal(toolOnly.messages.length, 1)
 })

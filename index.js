@@ -2,9 +2,9 @@
  * dsh-ux-boost — Host half (single file).
  *
  * 1. Appends the latest global AGENTS.md constraints reminder behind every
- *    human user message: full text on first use, after an edit or when the
- *    earlier full reminder left the visible surface (e.g. compaction); a short
- *    pointer otherwise.
+ *    conversation input (user messages and subagent agent-message tasks):
+ *    full text on first use, after an edit or when the earlier full reminder
+ *    left the visible surface (e.g. compaction); a short pointer otherwise.
  * 2. Persists left-sidebar panel pins in $DSH_HOME/storages/dsh-ux-boost/pins.json
  *    and serves them on /api/dsh-ux-boost/pins (fixed panels are never listed).
  */
@@ -206,10 +206,9 @@ function registerReminder(ctx, config = {}) {
   ctx.on('agent/pre-step', async ({ agent, signal }, next) => {
     const decision = await next()
     if (!enabled || decision.kind === 'reject' || signal?.aborted) return decision
-    const input = decision.messages.findLast(message => message.source?.kind === 'user')
+    // 子代理的首条任务由父代理以 agent-message 送达，也算对话输入。
+    const input = decision.messages.findLast(message => message.source?.kind === 'user' || message.source?.kind === 'agent-message')
     if (input === undefined) return decision
-    // 子代理有自己的上下文，不重复注入。
-    if (agent?.session?.header?.origin === 'subagent') return decision
     const text = readConstraints(constraintsPath, maxBytes)
     if (text === '') return decision
     // 运行时去重：DSH 内置或其他插件已经注入了同一份 AGENTS.md 时，不再追加提醒，避免重复占 token。

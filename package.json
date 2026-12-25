@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-ux-boost",
-  "version": "1.2.8",
+  "version": "1.2.9",
   "private": true,
   "type": "module",
   "description": "DSH 体验优化：全局约束提醒、侧栏置顶、设置页折叠、模型渠道合并、Skill 路由、答案先行 / 精简输出、大输出瘦身，并入 HarnessMM。",
