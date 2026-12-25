@@ -296,7 +296,8 @@ window.__ModuleLoader__.load({
   "skillRouterSuggest": "仅提醒",
   "skillRouterAuto": "自动加载",
   "skillRouterMax": "自动加载最多",
-  "skillRouterMaxDesc": "自动加载时一次最多加载几个 skill（1–2）。",
+  "skillRouterMaxDesc": "自动加载时一次最多加载几个 skill：填 1–99，或勾选不限制（命中多少加载多少）。",
+  "skillRouterMaxUnlimited": "不限制",
   "skillRouterTest": "测试匹配",
   "skillRouterTestPlaceholder": "输入一句话，例如：帮我做设计审计",
   "skillRouterTestBtn": "测试",
@@ -345,7 +346,8 @@ window.__ModuleLoader__.load({
   "skillRouterSuggest": "Suggest only",
   "skillRouterAuto": "Auto load",
   "skillRouterMax": "Auto load at most",
-  "skillRouterMaxDesc": "How many skills auto-load may inject per message (1–2).",
+  "skillRouterMaxDesc": "How many skills auto-load may inject per message: enter 1–99, or check No limit to load every match.",
+  "skillRouterMaxUnlimited": "No limit",
   "skillRouterTest": "Test match",
   "skillRouterTestPlaceholder": "Type a sentence, e.g. 帮我做设计审计",
   "skillRouterTestBtn": "Test",
@@ -536,6 +538,8 @@ window.__ModuleLoader__.load({
         '@media (prefers-reduced-motion:reduce){.uxb-switch-track,.uxb-switch-thumb{transition:none}}'
       ].join('\n')
 
+      const isSkillRouterMax = (value) => value === 0 || (Number.isInteger(value) && value >= 1 && value <= 99)
+
       function SettingsPage(props) {
         const t = props.t || ((key) => key)
         const h = React.createElement
@@ -574,7 +578,7 @@ window.__ModuleLoader__.load({
               setContextSlim(data.contextSlim === true)
               if (typeof data.contextSlimMaxBytes === 'number' && data.contextSlimMaxBytes > 0) setContextSlimMaxBytes(data.contextSlimMaxBytes)
               if (data.skillRouter) setSkillRouter(data.skillRouter)
-              if (data.skillRouterMax === 1 || data.skillRouterMax === 2) setSkillRouterMax(data.skillRouterMax)
+              if (isSkillRouterMax(data.skillRouterMax)) setSkillRouterMax(data.skillRouterMax)
               setPhase('ready')
             })
             .catch(() => { if (alive) setPhase('failed') })
@@ -598,7 +602,7 @@ window.__ModuleLoader__.load({
           setSkillRouterMax(next.skillRouterMax)
           return saveSetting({ skillRouter: next.skillRouter, skillRouterMax: next.skillRouterMax }, data => {
             if (data.skillRouter) setSkillRouter(data.skillRouter)
-            if (data.skillRouterMax === 1 || data.skillRouterMax === 2) setSkillRouterMax(data.skillRouterMax)
+            if (isSkillRouterMax(data.skillRouterMax)) setSkillRouterMax(data.skillRouterMax)
           })
         }
         const runSkillTest = () => {
@@ -713,10 +717,16 @@ window.__ModuleLoader__.load({
                 className: 'uxb-select', 'aria-label': t('skillRouterMode'), value: skillRouter || 'suggest',
                 onChange: (event) => saveSkillRouter({ skillRouter: event.target.value }),
               }, option('off', t('skillRouterOff')), option('suggest', t('skillRouterSuggest')), option('auto', t('skillRouterAuto')))),
-              row('skillRouterMax', t('skillRouterMax'), t('skillRouterMaxDesc'), h('select', {
-                className: 'uxb-select', 'aria-label': t('skillRouterMax'), value: skillRouterMax || 2,
-                onChange: (event) => saveSkillRouter({ skillRouterMax: Number(event.target.value) }),
-              }, option(1, '1'), option(2, '2'))),
+              row('skillRouterMax', t('skillRouterMax'), t('skillRouterMaxDesc'), h(React.Fragment, null,
+                h('input', {
+                  type: 'number', className: 'uxb-input uxb-input-num', min: 1, max: 99, step: 1,
+                  'aria-label': t('skillRouterMax'), value: skillRouterMax === 0 ? '' : skillRouterMax,
+                  disabled: skillRouterMax === 0, placeholder: skillRouterMax === 0 ? t('skillRouterMaxUnlimited') : '1–99',
+                  onChange: (event) => { const n = Number(event.target.value); if (Number.isInteger(n) && n >= 1 && n <= 99) saveSkillRouter({ skillRouterMax: n }) },
+                }),
+                h('label', { className: 'uxb-check' },
+                  h('input', { type: 'checkbox', checked: skillRouterMax === 0, onChange: (event) => saveSkillRouter({ skillRouterMax: event.target.checked ? 0 : 2 }) }),
+                  h('span', null, t('skillRouterMaxUnlimited'))))),
               row('skillTest', t('skillRouterTest'), null, h('div', { className: 'uxb-ctl' },
                 h('input', { className: 'uxb-input', 'aria-label': t('skillRouterTest'), placeholder: t('skillRouterTestPlaceholder'), value: skillTestQuery || '', onChange: (event) => setSkillTestQuery(event.target.value), onKeyDown: (event) => { if (event.key === 'Enter') runSkillTest() } }),
                 h('button', { type: 'button', className: 'uxb-btn', disabled: skillTestBusy, onClick: runSkillTest }, t('skillRouterTestBtn')))),

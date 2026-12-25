@@ -13,7 +13,7 @@
 3. **设置页折叠**：在“设置 → 体验优化”勾选要折叠的设置项（含“体验优化”自己），列表随已安装插件动态更新并按名字排序，收进侧栏底部“折叠项（N）”可展开。
 4. **模型渠道合并**：模型选择菜单里同名/相似名模型合并成一行，第一级只显示模型名称；鼠标悬停展开渠道面板（不显示 DeepSeek 账号），渠道标签用渠道显示名（如 `CodeArts`）而不是数字后缀，点击即可切换模型。
 5. **答案先行 / 精简输出**（可选，默认 `off`）：设置 → 体验优化 → 「答案先行 / 精简输出档位」四档：`off` / `concise`（原规则）/ `caveman` / `ultracave`。在每条消息的约束提醒末尾追加对应规则（caveman / ultracave 按 Say less 要点：先答后因、一句一个意思、≤20 词；not/never/no/only 不能省，数字和单位要准，代码/命令/路径/报错逐字原样，不寒暄不预告，安全/不可逆/用户困惑时说完整句；不改用户的 prompt）；不改 `~/.dsh/AGENTS.md`，已写同一段规则时不重复追加。状态在 `$DSH_HOME/storages/dsh-ux-boost/settings.json` 的 `answerFirstStyle` 字段（`/api/dsh-ux-boost/settings` 读写；旧布尔 `answerFirst` true→concise、false→off 兼容）。
-6. **Skill 路由**：设置 → 体验优化 → 「Skill 路由」三档：关闭 / 仅提醒（默认）/ 自动加载（最多 1–2 个，可调）。从 DSH skill 注册表建轻量索引（名称、用途、whenToUse、触发词、来源、路径，不含正文），按消息确定性匹配（明确 skill 名 > 触发词/描述词重合）；仅提醒 = 强匹配时在消息后追加「Skill 路由 · 建议」，自动加载 = 高置信度时注入 skill 内容、被压掉后下一轮重新评估；显式搜索用 `skill_find` 工具。状态在 `settings.json` 的 `skillRouter`（off|suggest|auto）与 `skillRouterMax`（1|2）。
+6. **Skill 路由**：设置 → 体验优化 → 「Skill 路由」三档：关闭 / 仅提醒（默认）/ 自动加载（可设 1–99 个，或不限制）。从 DSH skill 注册表建轻量索引（名称、用途、whenToUse、触发词、来源、路径，不含正文），按消息确定性匹配（明确 skill 名 > 触发词/描述词重合）；仅提醒 = 强匹配时在消息后追加「Skill 路由 · 建议」，自动加载 = 高置信度时注入 skill 内容、被压掉后下一轮重新评估；显式搜索用 `skill_find` 工具。状态在 `settings.json` 的 `skillRouter`（off|suggest|auto）与 `skillRouterMax`（1–99；0=不限制）。
 7. **大输出瘦身**（可选，默认关闭）：设置 → 体验优化 → 开关与阈值（`contextSlim` / `contextSlimMaxBytes`，默认 32768）。用 `tools/post-execute` 拦单个工具结果：超过阈值时原文按内容 sha 存到 `$DSH_HOME/storages/dsh-ux-boost/context-store/`，返回给模型的结果换成前 40 行摘要 + 文件路径 + 用 `ctx_search` 搜全文的提示。只读工具 `ctx_search` 用 `node:sqlite` FTS5 搜已存内容；`ctx.systemPrompt.section()` 告诉模型何时调用；注册用 `ctx.effect` 返回 cleanup。只做上述三步，不做 sandbox / Code Mode / 压缩恢复。
 
 ## 第三方插件依赖

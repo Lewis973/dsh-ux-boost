@@ -534,6 +534,35 @@ test('settings include skillRouter defaults and accept updates', async () => {
   assert.equal(bad.status, 400)
 })
 
+test('skill router max accepts 1–99 and 0=unlimited, rejects invalid, and normalizes old values', async () => {
+  const f = join(dir, 'settings-router-range.json')
+  const post = value => handleSettings({ method: 'POST', headers: { get: () => null }, json: async () => ({ skillRouterMax: value }) }, f)
+  for (const value of [3, 42, 99, 0]) {
+    const res = await post(value)
+    assert.equal(res.status, 200)
+    assert.equal((await res.json()).skillRouterMax, value)
+  }
+  for (const bad of [-1, 100, 1.5, '3', null]) assert.equal((await post(bad)).status, 400)
+  assert.equal(readSettings(f).skillRouterMax, 0)
+  writeSettings(f, { skillRouterMax: 77 })
+  assert.equal(readSettings(f).skillRouterMax, 77)
+  writeSettings(f, { skillRouterMax: 100 })
+  assert.equal(readSettings(f).skillRouterMax, 2)
+  assert.equal(sr.normalizeSkillRouter({ skillRouterMax: 5 }).skillRouterMax, 5)
+  assert.equal(sr.normalizeSkillRouter({ skillRouterMax: 0 }).skillRouterMax, 0)
+})
+
+test('skill router matchSkills respects 1–99 and 0=unlimited without a hidden cap of 3', () => {
+  const names = ['skill-alpha', 'skill-beta', 'skill-gamma', 'skill-delta', 'skill-epsilon']
+  const index = sr.buildSkillIndex(names.map(name => ({ name, description: 'helper', invocation: { modelInvocable: true } })), [])
+  const query = names.join(' ')
+  assert.equal(sr.matchSkills(query, index, { max: 99 }).length, 5)
+  assert.equal(sr.matchSkills(query, index, { max: 5 }).length, 5)
+  assert.equal(sr.matchSkills(query, index, { max: 3 }).length, 3)
+  assert.equal(sr.matchSkills(query, index, { max: 0 }).length, 5)
+  assert.equal(sr.matchSkills(query, index).length, 2)
+})
+
 test('skill suggestion message names the skill and why', () => {
   const msg = buildSkillSuggestion([{ name: 'zh-tdd', reason: '明确提到 skill 名：zh-tdd', description: '测试驱动开发' }])
   assert.equal(msg.source.kind, 'dsh-ux-boost/skill-route')
@@ -577,6 +606,32 @@ test('skill router pre-step: suggest, auto-load, off, and no duplicates', async 
   assert.equal(compacted.messages.length, 2)
   assert.equal(compacted.messages[1].source.kind, 'dsh-ux-boost/skill-auto')
   assert.match(compacted.messages[1].content[0].text, /skill_content name="zh-tdd"/)
+})
+
+test('skill router pre-step: auto-load honors N (4) and unlimited (0)', async () => {
+  let listener
+  const names = ['skill-alpha', 'skill-beta', 'skill-gamma', 'skill-delta', 'skill-epsilon']
+  const skills = names.map(name => ({ name, description: 'helper', invocation: { modelInvocable: true } }))
+  const fakeSkills = {
+    async snapshot() { return { skills, complete: true } },
+    async get(name) { return names.includes(name) ? { name, content: '正文 ' + name } : undefined },
+  }
+  const host = { skills: fakeSkills, on: (name, fn) => { if (name === 'agent/pre-step') listener = fn } }
+  const ctx = { inject: (deps, cb) => cb(host), get: () => undefined }
+  const settingsFile = join(dir, 'settings-skill-router-many.json')
+  registerSkillRouter(ctx, { settingsPath: settingsFile })
+  const agent = { session: { header: { origin: undefined } } }
+  const userMsg = { id: 'u-many', role: 'user', content: [{ type: 'text', text: names.join(' ') }], source: { kind: 'user' } }
+  const next = async () => ({ kind: 'enter', messages: [userMsg] })
+  writeSettings(settingsFile, { answerFirst: false, skillRouter: 'auto', skillRouterMax: 4 })
+  const four = await listener({ agent, signal: { aborted: false } }, next)
+  const fourNames = four.messages.slice(1).map(m => m.source.skill)
+  assert.equal(fourNames.length, 4)
+  assert.equal(new Set(fourNames).size, 4)
+  writeSettings(settingsFile, { answerFirst: false, skillRouter: 'auto', skillRouterMax: 0 })
+  const all = await listener({ agent, signal: { aborted: false } }, next)
+  assert.equal(all.messages.length, 6)
+  assert.equal(new Set(all.messages.slice(1).map(m => m.source.skill)).size, 5)
 })
 
 function makeContextSlimHarness(settingsFile, storeDir) {

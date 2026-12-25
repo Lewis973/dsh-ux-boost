@@ -292,7 +292,7 @@ async function handleSettings(request, path = resolveSettingsPath()) {
     changed = true
   }
   if (body?.skillRouterMax !== undefined) {
-    if (body.skillRouterMax !== 1 && body.skillRouterMax !== 2) return json(400, { ok: false, message: 'skillRouterMax must be 1 or 2' })
+    if (!Number.isInteger(body.skillRouterMax) || body.skillRouterMax < 0 || body.skillRouterMax > SKILL_ROUTER_MAX_LIMIT) return json(400, { ok: false, message: 'skillRouterMax must be 0 (unlimited) or an integer from 1 to 99' })
     next.skillRouterMax = body.skillRouterMax
     changed = true
   }
@@ -386,11 +386,19 @@ export {
 // ─── skill router (inlined; single host file) ───
 export const SKILL_ROUTER_MODES = ['off', 'suggest', 'auto']
 export const SKILL_ROUTER_DEFAULTS = { skillRouter: 'suggest', skillRouterMax: 2 }
+export const SKILL_ROUTER_MAX_LIMIT = 99
+export const SKILL_ROUTER_MAX_UNLIMITED = 0
+
+/** Accept 1–99 or 0 (unlimited); invalid input falls back to the default. */
+export function normalizeSkillRouterMax(value) {
+  if (Number.isInteger(value) && value >= SKILL_ROUTER_MAX_UNLIMITED && value <= SKILL_ROUTER_MAX_LIMIT) return value
+  return SKILL_ROUTER_DEFAULTS.skillRouterMax
+}
 
 /** Normalize the skill-router part of the UX Boost settings (defaults: suggest / 2). */
 export function normalizeSkillRouter(settings) {
   const mode = SKILL_ROUTER_MODES.includes(settings?.skillRouter) ? settings.skillRouter : SKILL_ROUTER_DEFAULTS.skillRouter
-  const max = Number(settings?.skillRouterMax) === 1 ? 1 : SKILL_ROUTER_DEFAULTS.skillRouterMax
+  const max = normalizeSkillRouterMax(settings?.skillRouterMax)
   return { skillRouter: mode, skillRouterMax: max }
 }
 
@@ -460,7 +468,8 @@ export function buildSkillIndex(skills, hidden = []) {
 
 /** Deterministic match: explicit name > trigger/description term overlap. Weak matches return nothing. */
 export function matchSkills(text, index, options = {}) {
-  const max = Math.min(3, Math.max(1, Number(options.max) || 2))
+  const requestedMax = Number(options.max)
+  const max = requestedMax === 0 ? Infinity : Number.isFinite(requestedMax) && requestedMax > 0 ? Math.floor(requestedMax) : SKILL_ROUTER_DEFAULTS.skillRouterMax
   const raw = String(text || '').toLowerCase()
   if (raw.trim() === '') return []
   const msgTerms = expand(tokenize(text))
@@ -610,7 +619,7 @@ export function registerSkillRouter(ctx, config = {}) {
         if (matches.length === 0) return decision
         const additions = []
         if (settings.skillRouter === 'auto') {
-          for (const match of matches.slice(0, settings.skillRouterMax)) {
+          for (const match of matches) {
             const already = decision.messages.some(m => messageText(m).includes('<skill_content name="' + match.name + '"'))
             if (already) continue
             const definition = await skills.get(match.name, lookup).catch(() => undefined)
