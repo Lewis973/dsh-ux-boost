@@ -1,5 +1,6 @@
 # 更新记录
 
+- **1.2.10**：修复 Skill 路由在每个 model step 重复自动加载同一 skill 的问题：按 session 可见历史（surface）去重 auto 与 suggest，compaction 后仍可按上次查询重载；不再把同一份 skill 正文重复注入上下文。
 - **1.2.9**：全局约束提醒覆盖所有对话（主会话与子代理）：移除 origin=subagent 跳过，子代理首条 agent-message 任务也收到完整 AGENTS.md（含必须使用中文的语言条款），后续用简短提醒；去重与纯 tool 步跳过不变。
 - **1.2.8**：Skill 路由「自动加载最多」从 1–2 放宽为可填 1–99 或「不限制」（0=命中多少加载多少）；去掉 matchSkills 的 3 条隐藏上限，自动加载按设置的数量或全部命中；设置页改为数字输入 + 不限制复选框，默认仍 2、旧值 1/2 兼容。
 - **1.2.7**：按 dsh-plugin-devkit ui-design 规范重写「体验优化」设置页（去 `@deepseek-ai/dsh-client-ui-primitives` 直接依赖，改用宿主 token 与语义控件；按任务分组；加载/保存/失败/重试状态与 aria-live；focus-visible、reduced-motion、375–1280 断点）；删重复的 features / usage 文案；`skill-router.mjs` 与 `context-slim.mjs` 并回 `index.js`（单一 host 入口），package files / inject 同步清理。

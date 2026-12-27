@@ -645,6 +645,37 @@ test('skill router pre-step: auto-load honors N (4) and unlimited (0)', async ()
   assert.equal(new Set(all.messages.slice(1).map(m => m.source.skill)).size, 5)
 })
 
+test('skill router pre-step: visible session surface stops repeat auto-loads; compaction re-arms', async () => {
+  let listener
+  const fakeSkills = {
+    async snapshot() { return { skills: [{ name: 'zh-tdd', description: '测试驱动开发。适用于用户想用先写测试的方式构建功能或修复缺陷。', invocation: { modelInvocable: true } }], complete: true } },
+    async get(name) { return name === 'zh-tdd' ? { name, content: 'TDD 正文内容' } : undefined },
+  }
+  const host = { skills: fakeSkills, on: (name, fn) => { if (name === 'agent/pre-step') listener = fn } }
+  const ctx = { inject: (deps, cb) => cb(host), get: () => undefined }
+  const settingsFile = join(dir, 'settings-skill-router-surface.json')
+  const events = new Map()
+  const agent = { session: { header: { origin: undefined }, surface: { nodes: [] }, eventAt: seq => events.get(seq) } }
+  const userMsg = { id: 'u-surface', role: 'user', content: [{ type: 'text', text: '用 zh-tdd 来写这个功能' }], source: { kind: 'user' } }
+  const next = async () => ({ kind: 'enter', messages: [userMsg] })
+  writeSettings(settingsFile, { answerFirst: false, skillRouter: 'auto', skillRouterMax: 2 })
+  registerSkillRouter(ctx, { settingsPath: settingsFile })
+  const first = await listener({ agent, signal: { aborted: false } }, next)
+  assert.equal(first.messages.length, 2)
+  assert.equal(first.messages[1].source.kind, 'dsh-ux-boost/skill-auto')
+  // What the engine commits: this step's messages stay visible in the session surface.
+  events.set(101, { type: 'user/message', data: userMsg })
+  events.set(102, { type: 'user/message', data: first.messages[1] })
+  agent.session.surface.nodes = [101, 102]
+  const repeated = await listener({ agent, signal: { aborted: false } }, next)
+  assert.equal(repeated.messages.length, 1)
+  // After compaction the auto message leaves the visible surface → load it again from lastQuery.
+  agent.session.surface.nodes = []
+  const compacted = await listener({ agent, signal: { aborted: false } }, async () => ({ kind: 'enter', messages: [{ id: 'c2', role: 'user', content: [{ type: 'text', text: '（压缩摘要）' }], source: { kind: 'compact-checkpoint' } }] }))
+  assert.equal(compacted.messages.length, 2)
+  assert.equal(compacted.messages[1].source.kind, 'dsh-ux-boost/skill-auto')
+})
+
 function makeContextSlimHarness(settingsFile, storeDir) {
   let listener
   const tools = new Map()

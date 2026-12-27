@@ -591,6 +591,24 @@ export function buildSkillAutoMessage(match, definition) {
   return { id: randomUUID(), role: 'user', content: [{ type: 'text', text }], source: { kind: SKILL_AUTO_KIND, form: 'notice', summary: 'Skill 自动加载：' + match.name, skill: match.name, reason: match.reason } }
 }
 
+/** Skill routes still visible in the session surface; agent/pre-step runs every model step. */
+function visibleSkillRoutes(agent) {
+  const auto = new Set()
+  const suggestions = []
+  try {
+    const session = agent?.session
+    if (session?.surface?.nodes === undefined) return { auto, suggestions }
+    for (const seq of session.surface.nodes) {
+      const event = session.eventAt(seq)
+      if (event?.type !== 'user/message') continue
+      const source = event.data?.source
+      if (source?.kind === SKILL_AUTO_KIND && typeof source.skill === 'string') auto.add(source.skill)
+      if (source?.kind === SKILL_ROUTE_KIND && Array.isArray(source.skills)) suggestions.push(source.skills)
+    }
+  } catch { /* ignore unavailable session surface */ }
+  return { auto, suggestions }
+}
+
 /** agent/pre-step: match the last user message against the local skill index (off | suggest | auto). */
 export function registerSkillRouter(ctx, config = {}) {
   const settingsPath = resolveSettingsPath(config)
@@ -616,10 +634,11 @@ export function registerSkillRouter(ctx, config = {}) {
         const index = buildSkillIndex(snapshot?.skills || [], readHiddenSkillNames())
         const matches = matchSkills(query, index, { max: settings.skillRouterMax })
         if (matches.length === 0) return decision
+        const visible = visibleSkillRoutes(agent)
         const additions = []
         if (settings.skillRouter === 'auto') {
           for (const match of matches) {
-            const already = decision.messages.some(m => messageText(m).includes('<skill_content name="' + match.name + '"'))
+            const already = visible.auto.has(match.name) || decision.messages.some(m => messageText(m).includes('<skill_content name="' + match.name + '"'))
             if (already) continue
             const definition = await skills.get(match.name, lookup).catch(() => undefined)
             if (!definition || typeof definition.content !== 'string') continue
@@ -627,7 +646,8 @@ export function registerSkillRouter(ctx, config = {}) {
           }
         } else {
           const names = matches.map(m => m.name)
-          const alreadySuggested = decision.messages.some(m => m.source?.kind === SKILL_ROUTE_KIND && Array.isArray(m.source.skills) && m.source.skills.length === names.length && m.source.skills.every((n, i) => n === names[i]))
+          const sameNames = skills => Array.isArray(skills) && skills.length === names.length && skills.every((n, i) => n === names[i])
+          const alreadySuggested = visible.suggestions.some(sameNames) || decision.messages.some(m => m.source?.kind === SKILL_ROUTE_KIND && sameNames(m.source.skills))
           if (!alreadySuggested) additions.push(buildSkillSuggestion(matches))
         }
         if (additions.length === 0) return decision
